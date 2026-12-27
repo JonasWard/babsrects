@@ -1,12 +1,4 @@
-import {
-  Scene,
-  ShaderMaterial,
-  Vector2,
-  Vector3,
-} from '@babylonjs/core';
-import { NormalMaterial } from '@babylonjs/materials';
-import { ParallelTransportMesh } from './parallelTransportFrames';
-import { offsetPolyline, offsetSimpleValue } from './postProcessing';
+import { Vector2 } from '@babylonjs/core/Maths/math.vector';
 
 type HashDict = { [cellID: string]: Vector2[] };
 export type GrowthEdge = [Vector2, Vector2]
@@ -18,9 +10,9 @@ type GrowthInput = {
   attraction?: number;
   repulsionRadius?: number;
   attractionRadius?: number;
-  jiggleRadius?: number;
   smoothingValue?: number;
   randomInsertionRate?: number;
+  random?: () => number;
 };
 
 const RANGE_OFFSET = 1000;
@@ -101,6 +93,12 @@ const getNeighbours = (
   return vectors;
 };
 
+/**
+ * Differential growth of a closed curve: points push each other away, neighbours on the curve hold
+ * on to each other, and new points appear wherever there is room.
+ *
+ * `vs` and the end points of `edges` are the same objects, so points are always moved in place.
+ */
 export class Growth {
   vs: Vector2[];
   edges: GrowthEdge[];
@@ -109,251 +107,151 @@ export class Growth {
   repulsionRadius: number;
   attractionRadius: number;
   splitDistance: number;
-  jiggleRadius: number;
   smoothingValue: number;
   randomInsertionRate: number;
-  postProcessing: (v: Vector2, h: number, hIndex: number) => number = offsetSimpleValue;
+  random: () => number;
 
-  static repulsionMaximumThreshold: number = 45;
-  static repulsionMinimumThreshold: number = 20;
+  /** no new points where there are more neighbours than this */
+  static repulsionMaximumThreshold = 45;
+  /** always new points where there are fewer neighbours than this */
+  static repulsionMinimumThreshold = 20;
 
-  hashDict: HashDict;
-  hashDictBoundary: HashDict;
-  h: number = 0;
+  hashDict: HashDict = {};
+  hashDictBoundary: HashDict = {};
 
-  iteration: number = 0;
-  splitCount: number = 0;
-  insertionCount: number = 0;
+  iteration = 0;
+  splitCount = 0;
+  insertionCount = 0;
 
-  static DEFAULT: GrowthInput = {
-    vs: [],
-    edges: undefined,
+  static DEFAULT = {
     repulsion: 0.75,
     attraction: 0.55,
-    repulsionRadius: 60.,
-    attractionRadius: 90.,
-    jiggleRadius: 0.01,
-    smoothingValue: .75,
+    repulsionRadius: 60,
+    attractionRadius: 90,
+    smoothingValue: 0.75,
     randomInsertionRate: 0.001,
   };
 
   constructor(input: GrowthInput) {
-    const {
-      vs,
-      edges,
-      repulsion,
-      attraction,
-      repulsionRadius,
-      attractionRadius,
-      jiggleRadius,
-      smoothingValue,
-      randomInsertionRate,
-    } = input;
-
-    this.vs = vs;
-    this.edges = edges ? edges : vs.map((v, i) => [v, vs[(i+1)%vs.length]]);
-    this.repulsionStrength = repulsion ?? Growth.DEFAULT.repulsion;
-    this.attractionStrength = attraction ?? Growth.DEFAULT.attraction;
-    this.repulsionRadius = repulsionRadius ?? Growth.DEFAULT.repulsionRadius;
-    this.attractionRadius = attractionRadius ?? Growth.DEFAULT.attractionRadius;
-    this.splitDistance =
-      attractionRadius * 2 ?? Growth.DEFAULT.attractionRadius * 2;
-    this.jiggleRadius = jiggleRadius ?? Growth.DEFAULT.jiggleRadius;
-    this.smoothingValue = smoothingValue ?? Growth.DEFAULT.smoothingValue;
-    this.randomInsertionRate =
-      randomInsertionRate ?? Growth.DEFAULT.randomInsertionRate;
+    this.vs = [...input.vs];
+    this.edges = input.edges ?? this.vs.map((v, i) => [v, this.vs[(i + 1) % this.vs.length]]);
+    this.repulsionStrength = input.repulsion ?? Growth.DEFAULT.repulsion;
+    this.attractionStrength = input.attraction ?? Growth.DEFAULT.attraction;
+    this.repulsionRadius = input.repulsionRadius ?? Growth.DEFAULT.repulsionRadius;
+    this.attractionRadius = input.attractionRadius ?? Growth.DEFAULT.attractionRadius;
+    this.splitDistance = this.attractionRadius * 2;
+    this.smoothingValue = input.smoothingValue ?? Growth.DEFAULT.smoothingValue;
+    this.randomInsertionRate = input.randomInsertionRate ?? Growth.DEFAULT.randomInsertionRate;
+    this.random = input.random ?? Math.random;
   }
 
-  public jiggle = () => {
-    this.vs.forEach((v) => {
-      const alpha = Math.random() * Math.PI * 2;
-      const r = Math.random() * this.jiggleRadius;
-      v.addInPlace(new Vector2(r * Math.cos(alpha), r * Math.sin(alpha)));
+  private neighbourCount = (v: Vector2) =>
+    getNeighbours(this.hashDict, v, this.repulsionRadius).length +
+    getNeighbours(this.hashDictBoundary, v, this.repulsionRadius).length;
+
+  /** points connected by an edge */
+  private connections = (): Map<Vector2, Vector2[]> => {
+    const map = new Map<Vector2, Vector2[]>(this.vs.map((v) => [v, []]));
+    this.edges.forEach(([a, b]) => {
+      map.get(a).push(b);
+      map.get(b).push(a);
     });
+    return map;
   };
 
-  public randomInsert = () => {
-    const newEdges: GrowthEdge[] = [];
+  /** moves all the points at once, so the result does not depend on their order */
+  private move = (displacement: (v: Vector2) => Vector2) => {
+    const moves = this.vs.map(displacement);
+    this.vs.forEach((v, i) => v.addInPlace(moves[i]));
+  };
 
-    let notInsert = 0;
-
-    this.edges.forEach(e =>{
+  private randomInsert = () => {
+    this.edges = this.edges.flatMap((e): GrowthEdge[] => {
       const [e0, e1] = e;
-      const neighbourhoudCount = getNeighbours(
-        this.hashDict,
-        e0,
-        this.repulsionRadius
-      ).length;
+      const count = this.neighbourCount(e0);
+      const forced = count < Growth.repulsionMinimumThreshold;
+      const lucky = this.random() < this.randomInsertionRate;
+      if (count >= Growth.repulsionMaximumThreshold || !(forced || lucky)) return [e];
 
-      const boundaryCount = getNeighbours(
-        this.hashDictBoundary,
-        e0,
-        this.repulsionRadius
-      ).length;
-
-      const neighbourCountAllows =
-        neighbourhoudCount + boundaryCount < Growth.repulsionMaximumThreshold;
-      const neigbourCountForces =
-        neighbourhoudCount + boundaryCount < Growth.repulsionMinimumThreshold * this.distanceFunction(e0);
-
-      const shouldInsert = Math.random() < this.randomInsertionRate;
-      if (neighbourCountAllows && (neigbourCountForces || shouldInsert)) {
-        const eM = midPoint(e0, e1);
-        this.vs.push(eM);
-        newEdges.push([e0, eM]);
-        newEdges.push([eM, e1]);
-        this.insertionCount++;
-      } else {
-        if (shouldInsert) notInsert++;
-        newEdges.push(e);
-      }
-    });
-    this.edges = newEdges;
-    // console.log(`amount of times notInsert:   ${notInsert}`);
-  };
-
-  public distanceFunction = (v: Vector2): number => {
-    return 1.;
-    // return Math.min(0, 1. + .5 * sdGyroid(new Vector3(v.x, v.y, this.h), sdGyroid(new Vector3(v.x, v.y, this.h), .01)));
-  };
-
-  public smoothing = () => {
-    this.vs = this.vs.map((v, i) => {
-      const p = this.vs[(i + this.vs.length - 1) % this.vs.length];
-      const n = this.vs[(i + 1) % this.vs.length];
-
-      const vm = midPoint(n, p).subtract(v);
-      return v.add(vm.scale(this.smoothingValue));
+      const middle = midPoint(e0, e1);
+      this.vs.push(middle);
+      this.insertionCount++;
+      return [
+        [e0, middle],
+        [middle, e1],
+      ];
     });
   };
 
-  public split = () => {
-    const newEdges: GrowthEdge[] = [];
-    this.edges.forEach(e => {
+  private smoothing = () => {
+    const connections = this.connections();
+    this.move((v) => {
+      const others = connections.get(v);
+      if (others.length !== 2) return Vector2.Zero();
+      return midPoint(others[0], others[1]).subtract(v).scale(this.smoothingValue);
+    });
+  };
+
+  private split = () => {
+    this.edges = this.edges.flatMap((e): GrowthEdge[] => {
       const [e0, e1] = e;
+      if (distance(e0, e1) <= this.splitDistance) return [e];
 
-      if (distance(e0, e1) > this.splitDistance) {
-        const newVs = interpolations(e0, e1, this.attractionRadius)
-        const allVs = [e0, ...newVs, e1];
-        this.vs.push(...newVs);
+      const newVs = interpolations(e0, e1, this.attractionRadius);
+      this.vs.push(...newVs);
+      this.splitCount++;
 
-        for (let i = 0; i < allVs.length - 1; i ++) newEdges.push([allVs[i], allVs[i+1]]);
-
-        this.splitCount++;
-      } else newEdges.push(e)
+      const all = [e0, ...newVs, e1];
+      return all.slice(1).map((v, i): GrowthEdge => [all[i], v]);
     });
-    this.edges = newEdges;
   };
 
-  public repulsion = () => {
-    const repVPairs: [Vector2, Vector2][] = [];
-
-    Object.values(this.hashDict).forEach((vectors) => {
-      const oVs = getNeighbours(
-        this.hashDict,
-        vectors[0],
-        this.repulsionRadius
-      );
-
-      const boundaryoVs = getNeighbours(
-        this.hashDictBoundary,
-        vectors[0],
-        this.repulsionRadius
-      );
-
-      vectors.forEach((v) => {
-        const mV = new Vector2(0, 0);
-        oVs.forEach((oV) => {
-          const oMv = v.subtract(oV);
-          const d = oMv.length();
-          if (d < this.repulsionRadius && oV !== v) {
-            const sc =
-              this.repulsionStrength * (1 - d / this.repulsionRadius) ** 2;
-            const locMv = oMv.normalize().scale(sc);
-            mV.addInPlace(locMv);
-          }
+  private repulsion = () => {
+    this.move((v) => {
+      const total = new Vector2(0, 0);
+      const push = (others: Vector2[], strength: number) =>
+        others.forEach((other) => {
+          const dx = v.x - other.x;
+          const dy = v.y - other.y;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < 1e-9 || d >= this.repulsionRadius) return;
+          const scale = (strength * (1 - d / this.repulsionRadius) ** 2) / d;
+          total.x += dx * scale;
+          total.y += dy * scale;
         });
 
-        boundaryoVs.forEach((oV) => {
-          const oMv = v.subtract(oV);
-          const d = oMv.length();
-          if (d < this.repulsionRadius && oV !== v) {
-            const sc =
-              this.repulsionStrength * 10. * (1 - d / this.repulsionRadius) ** 2;
-            const locMv = oMv.normalize().scale(sc);
-            mV.addInPlace(locMv);
-          }
-        });
-
-        repVPairs.push([v, mV]);
-      });
-    });
-
-    repVPairs.forEach(([v, mV]) => {
-      v.addInPlace(mV);
+      push(getNeighbours(this.hashDict, v, this.repulsionRadius), this.repulsionStrength);
+      push(getNeighbours(this.hashDictBoundary, v, this.repulsionRadius), this.repulsionStrength * 10);
+      return total;
     });
   };
 
-  public attraction = () => {
-    return this.vs.map((v, i) => {
-      const p = this.vs[(i + this.vs.length - 1) % this.vs.length];
-      const n = this.vs[(i + 1) % this.vs.length];
-
-      const localAR = this.attractionRadius * this.distanceFunction(v);
-
-      const pv = p.subtract(v);
-      const vm = pv.scale(this.attractionStrength * localAR);
-      const nv = p.subtract(v);
-      vm.addInPlace(nv.scale(this.attractionStrength * localAR));
-
-      return v.add(vm);
-    });
+  /** neighbours on the curve that are further away than the attraction radius pull */
+  private attraction = () => {
+    const connections = this.connections();
+    this.move((v) =>
+      connections.get(v).reduce((total, other) => {
+        const d = distance(v, other);
+        if (d <= this.attractionRadius) return total;
+        const pull = (this.attractionStrength * 0.5 * (d - this.attractionRadius)) / d;
+        return total.addInPlace(other.subtract(v).scale(pull));
+      }, new Vector2(0, 0))
+    );
   };
 
-  public grow = (boundary: Vector2[], h?: number) => {
-    this.hashDict = hashDistance(this.vs, this.repulsionRadius);
-    this.hashDictBoundary = hashDistance(boundary, this.repulsionRadius);
-    if (h) this.h = h;
-
+  public grow = (boundary: Vector2[] = []) => {
     this.split();
     this.attraction();
+
+    this.hashDict = hashDistance(this.vs, this.repulsionRadius);
+    this.hashDictBoundary = hashDistance(boundary, this.repulsionRadius);
     this.repulsion();
     this.randomInsert();
-    // this.jiggle();
     this.smoothing();
 
     this.iteration += 1;
   };
 
-  private postProcessResult = (h: number, hIndex: number) => offsetPolyline(this.vs, h, hIndex, this.postProcessing);
-
-  public asPolygon = (h: number = 0, withPostProcessing: boolean = false, hIndex: number) => {
-    if (withPostProcessing) return this.postProcessResult(h, hIndex).map((v) => new Vector3(v.x, v.y, h));
-
-    return this.vs.map((v) => new Vector3(v.x, v.y, h));
-  };
-
-  public asPipe = (
-    h: number = 0,
-    radius: number = 1.5,
-    material: ShaderMaterial,
-    scene: Scene,
-    vCount: number = 15,
-    uCount: number = 2.5,
-    withPostProcessing: boolean = true,
-    hIndex: number = 0
-  ) => {
-    const parallelTransportMesh = new ParallelTransportMesh(
-      this.asPolygon(h, withPostProcessing, hIndex),
-      radius,
-      vCount,
-      new NormalMaterial('normalMaterial', scene),
-      uCount,
-      scene
-    );
-  };
-
-  public toString = () => {
-    return `GrowingCurve with ${this.vs.length} Vertexes, grown ${this.iteration} times, split ${this.splitCount} times, inserted ${this.insertionCount} times`;
-  };
+  /** the points in the order in which they are connected */
+  public polygon = (): Vector2[] => this.edges.map(([v]) => v.clone());
 }

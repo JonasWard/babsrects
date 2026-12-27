@@ -1,5 +1,4 @@
-import { Vector3 } from "@babylonjs/core";
-import { VolumetricCell } from './volumetricMesh';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 
 const rotateVector = (v: Vector3, a: number) => new Vector3(v.x * Math.cos(a) - v.y * Math.sin(a), v.x * Math.sin(a) + v.y * Math.cos(a), v.z)
 

@@ -1,4 +1,4 @@
-import { Vector2 } from '@babylonjs/core';
+import { Vector2 } from '@babylonjs/core/Maths/math.vector';
 import { GrowthEdge } from './differentialGrowth';
 import { HalfEdge, VolumetricCell, VolumetricVertex } from './volumetricMesh';
 

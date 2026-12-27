@@ -2,36 +2,25 @@
   "name": "babsrects",
   "version": "0.1.0",
   "private": true,
-  "homepage": "https://jonaward.github.io/babsrects",
+  "homepage": "https://jonasward.github.io/babsrects",
   "dependencies": {
     "@babylonjs/core": "^4.2.2",
-    "@testing-library/jest-dom": "^5.16.2",
-    "@testing-library/react": "^12.1.4",
-    "@testing-library/user-event": "^13.5.0",
-    "@types/jest": "^27.4.1",
     "@types/node": "^16.11.26",
     "@types/react": "^17.0.40",
     "@types/react-dom": "^17.0.13",
     "antd": "^4.22.3",
     "b-spline": "^2.0.2",
-    "gh-pages": "^4.0.0",
     "react": "^17.0.2",
     "react-dom": "^17.0.2",
-    "react-scripts": "5.0.0",
-    "uuid": "^8.3.2",
-    "web-vitals": "^2.1.4"
+    "uuid": "^8.3.2"
   },
   "scripts": {
-    "build": "webpack",
-    "start": "webpack-dev-server --port 8080",
+    "build": "webpack --mode production",
+    "start": "webpack serve",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "predeploy": "yarn run build",
     "deploy": "gh-pages -d dist"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
   },
   "browserslist": {
     "production": [
@@ -46,11 +35,14 @@
     ]
   },
   "devDependencies": {
-    "@babylonjs/inspector": "^4.2.2",
+    "@types/uuid": "^8",
     "css-loader": "^6.7.1",
+    "gh-pages": "^6",
     "html-webpack-plugin": "^5.5.0",
+    "style-loader": "^3.3.1",
     "ts-loader": "^9.2.8",
     "typescript": "^4.6.2",
+    "vitest": "^3",
     "webpack": "^5.70.0",
     "webpack-cli": "^4.9.2",
     "webpack-dev-server": "^4.7.4"
