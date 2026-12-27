@@ -1,8 +1,10 @@
-import { Mesh, Scene, Vector3, VertexData } from '@babylonjs/core';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import { Scene } from '@babylonjs/core/scene';
 import { v4 } from 'uuid';
 import { catmullPolygonN } from '../../shapeGen/postProcessing';
 import { findAllChainsOfDualDegreeNodes, hEdgesToGraph } from './graphs';
-import { ParallelTransportMesh } from './parallelTransportFrames';
 
 type IVector = { x: number; y: number; z: number };
 
@@ -53,9 +55,6 @@ export class VolumetricVertex {
       normal.addInPlace(f.getNormal())
     );
 
-    console.log(this.getFaces().map(f => f.getNormal()));
-    console.log(normal);
-    console.log(normal.normalize());
     return normal.normalize();
   };
 
@@ -145,13 +144,10 @@ export class HalfEdge {
   };
 
   public getChain = (): HalfEdge[] => {
-    let current: HalfEdge = this;
     const hedges: HalfEdge[] = [this];
 
-    while (this.next !== this) {
-      hedges.push(this.next);
-      current = this.next;
-    }
+    for (let current = this.next; current && current !== this; current = current.next)
+      hedges.push(current);
 
     return hedges;
   }
@@ -160,15 +156,18 @@ export class HalfEdge {
     const hedges: Set<HalfEdge> = new Set();
     let current: HalfEdge = this;
 
-    // backwards
+    // around the vertex in one direction, ends at the border of the surface
     while (current && !hedges.has(current)) {
       hedges.add(current);
-      if (current.next.halfEdgePair) 
-        current = current.next.halfEdgePair;
-      else current = undefined;
+      current = current.next?.halfEdgePair;
     }
 
-    console.log(hedges);
+    // and in the other one, for whatever is on the other side of that border
+    current = this.halfEdgePair?.previous;
+    while (current && !hedges.has(current)) {
+      hedges.add(current);
+      current = current.halfEdgePair?.previous;
+    }
 
     return Array.from(hedges);
   }
@@ -354,8 +353,6 @@ class VolumetricFace {
       const topFace = HalfEdge.constructClosingFaceFromEdges(newFaces.map((f) => f.edges[2]));
       const bottomFace = HalfEdge.constructClosingFaceFromEdges(newFaces.map((f) => f.edges[0]).reverse());
 
-      console.log(bottomFace.edges.every((he, i) => [...this.getEdges()][i].getVertex() === he.getVertex()));
-
       if (linkFace) bottomFace.edges.forEach((he, i) => he.setPair(this.getEdges()[i]));
 
       newFaces.push(...[topFace, bottomFace]);
@@ -468,7 +465,8 @@ export class VolumetricCell {
   public static simplePlanarCell = (
     xCount = 4,
     yCount = 4,
-    sideL = 1
+    sideL = 1,
+    z = 0
   ): VolumetricCell => {
     // base grid -> flat VolumetricCell
     const baseGridVertices: VolumetricVertex[][] = [];
@@ -479,7 +477,7 @@ export class VolumetricCell {
       for (let j = 0; j < yCount + 1; j++) {
         const y = j * sideL;
 
-        yArray.push(new VolumetricVertex(new Vector3(x, y, 0)));
+        yArray.push(new VolumetricVertex(new Vector3(x, y, z)));
       }
 
       baseGridVertices.push(yArray);
@@ -561,9 +559,9 @@ export class VolumetricCell {
     const newCells: VolumetricCell[] = [this];
 
     if (faceIndices && faceIndices.length > 0) {
-      faceIndices.sort().reverse();
+      const descending = [...faceIndices].sort((a, b) => b - a);
 
-      faceIndices.forEach((i) => {
+      descending.forEach((i) => {
         const newFaces = this.faces[i].extrudeFace(
           offspringHeight,
           splitOffCell,
@@ -594,27 +592,25 @@ export class VolumetricCell {
     return new VolumetricMesh([this]);
   };
 
+  /** flat shaded: every triangle has its own vertices, with the normal of that triangle */
   public babylonMesh = (scene: Scene) => {
-    const vertexIdMap: { [key: string]: number } = {};
-    const vertexGeometryArray: number[] = [];
-    const faceVIds: number[] = [];
+    const vertices = new Map(this.getAllVertices().map((v) => [v.id, v.position]));
+    const corners = this.faces.flatMap((face) => face.toTriangles()).map((id) => vertices.get(id));
+    const normals: number[] = [];
 
-    this.getAllVertices().forEach((v, i) => {
-      vertexIdMap[v.id] = i;
-      vertexGeometryArray.push(...v.positionAsArray());
-    });
-
-    this.faces.forEach((face) =>
-      faceVIds.push(...face.toTriangles().map((id) => vertexIdMap[id]))
-    );
+    for (let i = 0; i < corners.length; i += 3) {
+      const [a, b, c] = corners.slice(i, i + 3);
+      const normal = b.subtract(a).cross(c.subtract(a)).normalize().asArray();
+      normals.push(...normal, ...normal, ...normal);
+    }
 
     const mesh = new Mesh('volMesh', scene);
-    const vertexDate = new VertexData();
+    const vertexData = new VertexData();
 
-    vertexDate.positions = vertexGeometryArray;
-    vertexDate.indices = faceVIds;
-
-    vertexDate.applyToMesh(mesh);
+    vertexData.positions = corners.flatMap((v) => v.asArray());
+    vertexData.indices = corners.map((_, i) => i);
+    vertexData.normals = normals;
+    vertexData.applyToMesh(mesh);
 
     return mesh;
   };
@@ -637,22 +633,6 @@ export class VolumetricMesh {
 
   public getPolygons = () => this.cells.map((c) => c.getPolygons()).flat();
 
-  public edgeMeshes = (scene, material) =>
-    this.getPolygons().forEach(
-      (vs) =>
-        new ParallelTransportMesh(
-          [
-            ...vs.map((v) => new Vector3(v.x, v.y, v.z)),
-            new Vector3(vs[0].x, vs[0].y, vs[0].z),
-          ],
-          0.05,
-          20,
-          material,
-          2.5,
-          scene
-        )
-    );
-
   static voxel = (size: number) => {
     // create one face
     const simpleCell = VolumetricCell.simplePlanarCell(1, 1, size);
@@ -660,21 +640,5 @@ export class VolumetricMesh {
 
     voxelCell.getAllVertices().forEach((v) => v.clearOffspring());
     return voxelCell;
-  };
-
-  static simpleBoxModel = (xCount = 4, yCount = 4, zCount = 4, sideL = 1) => {
-    // initialize a base grid of faces that we will then copy over a bunch of times
-
-    const baseVolCellPlane = VolumetricCell.simplePlanarCell(
-      xCount,
-      yCount,
-      sideL
-    );
-
-    // constructing one layer
-
-    // constructing the cells
-
-    // populating the mesh
   };
 }

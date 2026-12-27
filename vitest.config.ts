@@ -1,0 +1,9 @@
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    include: ['src/**/*.test.ts'],
+    // Babylon ships ES modules without file extensions, which node cannot resolve on its own
+    server: { deps: { inline: [/@babylonjs/] } },
+  },
+});

@@ -1,89 +1,55 @@
-import { Vector2, Vector3 } from '@babylonjs/core';
-import { sdGyroid } from '../babylon/geometry/distanceFunctions';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 
-export const zDomain: [number, number] = [0, 500];
+/**
+ * One round of Catmull-Clark style smoothing of an open polyline.
+ * The first and last point stay where they are.
+ */
+const catmullPolyline = (vs: Vector3[]): Vector3[] => {
+  const result = [vs[0]];
 
-export const catmullPolygon = (vs: Vector3[]) => {
-  const midPoints = vs.map((v, i) => v.add(vs[(i + 1) % vs.length]).scale(0.5));
-  const result = [];
-  midPoints.forEach((m, i) => {
-    result.push(
-      m
-        .add(midPoints[(i + midPoints.length - 1) % midPoints.length])
-        .scale(0.5)
-        .add(vs[i])
-        .scale(0.5)
-    );
-    result.push(m);
-  });
+  for (let i = 0; i < vs.length - 1; i++) {
+    const mid = vs[i].add(vs[i + 1]).scale(0.5);
+    if (i > 0) {
+      const previousMid = vs[i - 1].add(vs[i]).scale(0.5);
+      result.push(previousMid.add(mid).scale(0.5).add(vs[i]).scale(0.5));
+    }
+    result.push(mid);
+  }
 
+  result.push(vs[vs.length - 1]);
   return result;
 };
 
-export const catmullPolygonN = (vs: Vector3[], n: number) => {
-  n = n > 10 ? 10 : n;
-  for (let i = 0; i < n; i++) {
-    vs = catmullPolygon(vs);
-  }
-
+export const catmullPolylineN = (vs: Vector3[], n: number): Vector3[] => {
+  if (vs.length < 3) return vs;
+  for (let i = 0; i < Math.min(n, 10); i++) vs = catmullPolyline(vs);
   return vs;
 };
 
-export const catmullPolylineN = (vs: Vector3[], n: number) => {
-  const localVS = [vs[0], ...vs, vs[vs.length - 1]];
-  const catmullResult = catmullPolygonN(localVS, n);
-
-  return catmullResult.slice(
-    (n + 1) * n,
-    catmullResult.length - (n + 1) * (n + 2)
-  );
+const catmullPolygon = (vs: Vector3[]): Vector3[] => {
+  const midPoints = vs.map((v, i) => v.add(vs[(i + 1) % vs.length]).scale(0.5));
+  return midPoints.flatMap((m, i) => [
+    m
+      .add(midPoints[(i + midPoints.length - 1) % midPoints.length])
+      .scale(0.5)
+      .add(vs[i])
+      .scale(0.5),
+    m,
+  ]);
 };
 
-export const scaleFunction = (
-  z: number,
-  domain: [number, number] = zDomain
-): number => {
-  return 1 + ((z - domain[0]) / (domain[1] - domain[0])) * -1;
+export const catmullPolygonN = (vs: Vector3[], n: number): Vector3[] => {
+  for (let i = 0; i < Math.min(n, 10); i++) vs = catmullPolygon(vs);
+  return vs;
 };
 
-export const positionScaling = (
-  v: Vector3,
-  f: (z: number) => number = scaleFunction
-): Vector3 => {
-  const s = f(v.z);
-  return new Vector3(v.x, v.y * s, v.z);
-};
+/** scales the depth (y) of a position depending on its height */
+export const positionScaling = (v: Vector3, f: (z: number) => number): Vector3 =>
+  new Vector3(v.x, v.y * f(v.z), v.z);
 
-export const tweeningZ = (layers: Vector3[][], layerHeight): Vector3[] => {
-    const tweenedVs = [];
-
-    layers.forEach(layer => {
-        const zStep = layerHeight / layer.length;
-        layer.forEach((v, i) => {
-            const copy = v.clone();
-            copy.z = zStep * i;
-            tweenedVs.push(copy);
-        })
-    })
-
-    return tweenedVs;
-}
-
-export const growthPostProcessing = (
-    v: Vector2,
-    h: number,
-    growthScale: number,
-    sliceLightValues: number[],
-    hIndex: number = 0
-  ) => {
-    const location = new Vector3(v.x, v.y, h);
-    const vG =
-      Math.sin(
-        0.2 * sdGyroid(location, 0.1) * sliceLightValues[hIndex] * 0.0002
-      ) *
-        growthScale +
-      growthScale;
-    return vG;
-    // return v.subtract(center2d).length() < (r + outerRadiusDifference - 90) ? 0. : vG;
-  };
-  
+/** turns stacked layers into one continuous, steadily climbing path */
+export const tweeningZ = (layers: Vector3[][], layerHeight: number): Vector3[] =>
+  layers.flatMap((layer) => {
+    const zStep = layerHeight / layer.length;
+    return layer.map((v, i) => new Vector3(v.x, v.y, v.z + zStep * i));
+  });

@@ -1,0 +1,225 @@
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { VertexBuffer } from '@babylonjs/core/Meshes/buffer';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Scene } from '@babylonjs/core/scene';
+import { describe, expect, it } from 'vitest';
+import { sdGyroid } from './babylon/geometry/distanceFunctions';
+import { createHelicalCurve } from './babylon/geometry/directedCurve';
+import { ParallelTransportMesh } from './babylon/geometry/parallelTransportFrames';
+import { offsetPolyline } from './babylon/geometry/postProcessing';
+import { HalfEdge, VolumetricCell } from './babylon/geometry/volumetricMesh';
+import { boundingBox, createGcode, DEFAULT_GCODE_SETTINGS, parseGcode } from './babylon/production/gcode';
+import { createOBJ, createSTL } from './babylon/production/meshExport';
+import { DATASETS } from './data';
+import { defaultValues, GENERATORS } from './generators';
+import { laplacianSmoothing, resample } from './shapeGen/dataHandling';
+import { catmullPolylineN, tweeningZ } from './shapeGen/postProcessing';
+
+const scene = new Scene(new NullEngine());
+const readings = DATASETS[0].readings;
+const line = (direction: number[], count = 5) =>
+  Array.from({ length: count }, (_, i) => Vector3.FromArray(direction).scale(i));
+
+const triangles = (mesh: Mesh) => ({
+  positions: mesh.getVerticesData(VertexBuffer.PositionKind),
+  indices: mesh.getIndices(),
+});
+
+/** positive when all the faces point outwards */
+const volume = ({ positions: p, indices }: ReturnType<typeof triangles>) => {
+  let sum = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => Vector3.FromArray(p, indices[i + k] * 3));
+    sum += Vector3.Dot(a, b.cross(c)) / 6;
+  }
+  return sum;
+};
+
+/** every edge is used once in both directions, comparing positions rather than vertex indices */
+const isWatertight = ({ positions: p, indices }: ReturnType<typeof triangles>) => {
+  const key = (i: number) => [0, 1, 2].map((k) => (p[i * 3 + k] + 0).toFixed(4)).join();
+  const edges = new Map<string, number>();
+  for (let i = 0; i < indices.length; i += 3)
+    [0, 1, 2].forEach((k) => {
+      const [a, b] = [key(indices[i + k]), key(indices[i + ((k + 1) % 3)])];
+      edges.set(`${a}|${b}`, (edges.get(`${a}|${b}`) ?? 0) + 1);
+    });
+  return [...edges].every(([e, n]) => n === 1 && edges.get(e.split('|').reverse().join('|')) === 1);
+};
+
+const run = (id: string, params = {}) => {
+  const generator = GENERATORS.find((g) => g.id === id);
+  const values = { ...defaultValues(generator), ...params };
+  if (generator.grow) return { paths: [...generator.grow(values, readings)].filter(Boolean) as Vector3[][] };
+  return generator.build(values, readings);
+};
+
+describe('data handling', () => {
+  it('smooths with the same number of values on both sides', () => {
+    expect(laplacianSmoothing([0, 0, 3, 0, 0], 1)).toEqual([0, 1, 1, 1, 0]);
+  });
+  it('keeps the first and last value when resampling', () => {
+    expect(resample([1, 2, 3], 5)).toEqual([1, 1.5, 2, 2.5, 3]);
+  });
+});
+
+describe('post processing', () => {
+  it.each([0, 1, 2, 3, 4, 5])('keeps the end points after %i rounds of rounding', (n) => {
+    const vs = catmullPolylineN(line([10, 0, 0], 10), n);
+    expect(vs[0].x).toBe(0);
+    expect(vs[vs.length - 1].x).toBe(90);
+    expect(vs.every((v, i) => i === 0 || v.x > vs[i - 1].x)).toBe(true);
+  });
+  it('keeps the height of the layers', () => {
+    const layer = (z: number) => [new Vector3(0, 0, z), new Vector3(1, 0, z)];
+    expect(tweeningZ([layer(0), layer(2), layer(4)], 2).map((v) => v.z)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+  it('offsets by a distance that does not depend on the segment length', () => {
+    const square = [[0, 0], [10, 0], [10, 10], [0, 10]].map(([x, y]) => new Vector2(x, y));
+    const [a, , c] = offsetPolyline(square, 0, 0, () => 1);
+    expect([a.x, a.y, c.x, c.y].map((v) => +v.toFixed(6))).toEqual([-1, -1, 11, 11]);
+  });
+  it('evaluates the gyroid', () => {
+    const expected = Math.sin(1) * Math.cos(2) + Math.sin(2) * Math.cos(3) + Math.sin(3) * Math.cos(1);
+    expect(sdGyroid(new Vector3(1, 2, 3), 1)).toBeCloseTo(expected);
+  });
+  it('climbs one pitch per turn', () => {
+    const [first, last] = [0, 32].map((i) => createHelicalCurve(5, 10, 1, 32)[i]);
+    expect(last.subtract(first).asArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, 10]);
+  });
+});
+
+describe('tubes', () => {
+  it.each([
+    [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [-1, 1, 0], [-1, 0, -1],
+  ])('is a closed solid facing outwards along %i %i %i', (...direction) => {
+    const mesh = triangles(new ParallelTransportMesh(line(direction), 0.5, 16, undefined, 1, scene));
+    const length = Vector3.FromArray(direction).length() * 4;
+    const area = 8 * Math.sin((2 * Math.PI) / 16) * 0.25;
+    expect(volume(mesh)).toBeCloseTo(length * area, 3);
+    expect(isWatertight(mesh)).toBe(true);
+  });
+  it('survives duplicate points and square turns', () => {
+    const points = [[0, 0, 0], [0, 0, 0], [1, 0, 0], [1, 0, 1], [1, 1, 1], [1, 1, 1]].map((v) => Vector3.FromArray(v));
+    const { positions } = triangles(new ParallelTransportMesh(points, 0.1, 6, undefined, 1, scene));
+    expect(Array.from(positions).every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('volumes', () => {
+  it('walks around a face once', () => {
+    const edges = VolumetricCell.simplePlanarCell(1, 1).faces[0].edges as HalfEdge[];
+    expect(edges[0].getChain()).toEqual(edges);
+  });
+  it('finds all the faces around an inner vertex, and around one on the border', () => {
+    const counts = VolumetricCell.simplePlanarCell(2, 2).getAllVertices().map((v) => v.getFaces().length);
+    expect(counts.sort()).toEqual([1, 1, 1, 1, 2, 2, 2, 2, 4]);
+  });
+  it('makes closed solids facing outwards', () => {
+    const meshes = run('voxels', { display: 'solid', fill: 1, x: 2, y: 2, z: 2, size: 3 }).meshes(scene).map(triangles);
+    expect(meshes).toHaveLength(8);
+    meshes.forEach((m) => {
+      expect(volume(m)).toBeCloseTo(27);
+      expect(isWatertight(m)).toBe(true);
+    });
+  });
+});
+
+describe('normals', () => {
+  it.each(['helix', 'voxels'])('of %s point the same way as the faces', (id) => {
+    const shape = run(id, id === 'voxels' ? { display: 'solid' } : {});
+    const mesh = shape.meshes
+      ? shape.meshes(scene)[0]
+      : new ParallelTransportMesh(shape.paths[0], 2, 8, undefined, 1, scene);
+    const { positions, indices } = triangles(mesh);
+    const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
+    // the last triangles of a tube are its caps, which share the normals of the side
+    const end = shape.meshes ? indices.length : indices.length - 12 * 3;
+    for (let i = 0; i < end; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => Vector3.FromArray(positions, indices[i + k] * 3));
+      const face = b.subtract(a).cross(c.subtract(a));
+      expect(Vector3.Dot(face, Vector3.FromArray(normals, indices[i] * 3))).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('generators', () => {
+  it.each(GENERATORS.map((g) => g.id))('%s gives finite geometry', (id) => {
+    const shape = run(id);
+    const values = shape.paths
+      ? shape.paths.flat().flatMap((v) => v.asArray())
+      : shape.meshes(scene).flatMap((m) => Array.from(m.getVerticesData(VertexBuffer.PositionKind)));
+    expect(values.length).toBeGreaterThan(0);
+    expect(values.every(Number.isFinite)).toBe(true);
+  });
+  it('makes a column with the requested height and radii', () => {
+    const [path] = run('column', { rounding: 0, smoothing: 0, profile: 'straight' }).paths;
+    const radii = path.map((v) => Math.hypot(v.x, v.y));
+    expect(Math.min(...radii)).toBeCloseTo(180);
+    expect(Math.max(...radii)).toBeCloseTo(240);
+    expect(path[path.length - 1].z).toBeCloseTo(199.75 * 2);
+  });
+  it('does not leave loose ends when rounding', () => {
+    const [path] = run('column', { rounding: 3, profile: 'straight', minRadius: 100, maxRadius: 100 }).paths;
+    // a rounded square stays well inside of its corners
+    expect(Math.max(...path.map((v) => Math.hypot(v.x, v.y)))).toBeLessThan(90);
+  });
+  it('goes around once per layer with points in between', () => {
+    const [path] = run('column', { rounding: 0, between: 3, layers: 2, profile: 'straight' }).paths;
+    const angles = path.slice(0, 16).map((v) => (Math.atan2(v.y, v.x) + 2 * Math.PI) % (2 * Math.PI));
+    angles.forEach((a, i) => expect(a).toBeCloseTo((i / 16) * 2 * Math.PI));
+  });
+  it('grows within the boundary, without crossing itself', () => {
+    const paths = run('growth').paths;
+    const last = paths[paths.length - 1];
+    const crosses = (a: Vector3, b: Vector3, c: Vector3, d: Vector3) => {
+      const side = (p: Vector3, q: Vector3, r: Vector3) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+      return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+    };
+    let crossings = 0;
+    for (let i = 1; i < last.length; i++)
+      for (let j = i + 2; j < last.length; j++) if (crosses(last[i - 1], last[i], last[j - 1], last[j])) crossings++;
+
+    expect(last.length).toBeGreaterThan(paths[0].length * 2);
+    expect(Math.max(...last.map((v) => Math.hypot(v.x, v.y)))).toBeLessThan(110);
+    expect(crossings).toBe(0);
+  });
+});
+
+describe('exports', () => {
+  const paths = [line([1, 0, 0]), line([0, 1, 0]).map((v) => v.add(new Vector3(0, 0, 3)))];
+
+  it('writes gcode on the bed, and turns the heater off', () => {
+    const lines = createGcode(paths).trim().split('\n');
+    const heights = lines.map((l) => /Z([\d.]+)/.exec(l)?.[1]).filter(Boolean).map(Number);
+    expect(Math.min(...heights)).toBe(DEFAULT_GCODE_SETTINGS.center.z);
+    expect(lines.slice(-2)[0]).toContain('M104 S0');
+  });
+  it('reads back what it writes', () => {
+    const parsed = parseGcode(createGcode(paths));
+    expect(parsed.map((p) => p.length)).toEqual([5, 5]);
+    const size = (ps: Vector3[][]) => { const { min, max } = boundingBox(ps.flat()); return max.subtract(min).asArray(); };
+    size(parsed).forEach((v, i) => expect(v).toBeCloseTo(size(paths)[i], 2));
+  });
+  it('reads relative moves, partial coordinates and comments', () => {
+    const parsed = parseGcode('G1 X1 Y1 Z1 F100\nG1 X5 E1 ; X9\nG91\nG1 Y2 E1\nG0 X10\nG1 X1 E1');
+    expect(parsed.map((p) => p.map((v) => v.asArray()))).toEqual([
+      [[1, 1, 1], [5, 1, 1], [5, 3, 1]],
+      [[15, 3, 1], [16, 3, 1]],
+    ]);
+  });
+  it('writes binary stl and obj', () => {
+    const meshes = paths.map((p) => triangles(new ParallelTransportMesh(p, 0.2, 6, undefined, 1, scene)));
+    const count = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
+    const stl = createSTL(meshes);
+    expect(stl.byteLength).toBe(84 + 50 * count);
+    expect(new DataView(stl).getUint32(80, true)).toBe(count);
+
+    const obj = createOBJ(meshes).join('');
+    const vertexCount = obj.match(/^v /gm).length;
+    const used = [...obj.matchAll(/^f (\d+) (\d+) (\d+)$/gm)].flatMap((m) => m.slice(1).map(Number));
+    expect(used).toHaveLength(count * 3);
+    expect(Math.max(...used)).toBe(vertexCount);
+  });
+});

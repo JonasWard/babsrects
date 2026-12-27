@@ -1,3 +1,23 @@
+/** normals as colours */
+const normalFragment = `precision highp float;
+
+        varying vec3 normalVec;
+
+        void main(void) {
+            gl_FragColor = vec4(.5 + .5 * normalize(normalVec), 1.);
+        }`;
+
+/** same, but the normal is measured on the surface after it was moved by the vertex shader */
+const displacedFragment = `#extension GL_OES_standard_derivatives : enable
+        precision highp float;
+
+        varying vec3 positionVec;
+
+        void main(void) {
+            vec3 n = normalize(cross(dFdx(positionVec), dFdy(positionVec)));
+            gl_FragColor = vec4(.5 + .5 * n, 1.);
+        }`;
+
 export default {
     b: {
         vertex: `precision highp float;
@@ -7,26 +27,15 @@ export default {
         
         // Attributes
         attribute vec3 position;
-        attribute vec2 uv;
         attribute vec3 normal;
         attribute vec3 directionA;
-        attribute vec3 directionB;
         attribute vec2 patternUV;
-        
-        // Attributes for normal calculation
-        attribute vec3 previousPosition;
-        attribute vec3 previousDirection;
-        attribute vec2 previousUVPattern;
-        attribute vec3 nextPosition;
-        attribute vec3 nextDirection;
-        attribute vec2 nextUVPattern;
         
         // Uniforms
         uniform mat4 worldViewProjection;
         uniform float time;
         
         // Varying
-        varying vec2 letsColor;
         varying vec3 normalVec;
         varying vec3 positionVec;
         
@@ -138,76 +147,15 @@ export default {
             return startPosition + direction * distanceFunction3d(startPosition);
         }
         
-        vec3 normalCalculation(vec3 dirA, vec3 dirB) {
-            vec3 p = normalize(dirA);
-            vec3 n = normalize(dirB);
-        
-            float angle = mod(atan(p.x, p.z) - atan(n.x, n.z) + TAU, TAU) * .5;
-        
-            float zxL = length(normal.zx);
-            float dirL = length(n.zx);
-        
-            float lM;
-            if (zxL < 0.001) {
-                lM = 1.0;
-            } else {
-                lM = dirL / zxL;
-            }
-            
-            float cA = cos(angle);
-            float sA = sin(angle);
-        
-            float x = n.x * cA - n.z * sA;
-            float z = n.x * sA + n.z * cA;
-        
-            return vec3(x * lM, normal.y, z * lM);
-        }
-        
-        vec3 normalCalculation3dDistance(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection) {
-            vec3 localPreviousPosition = customDistanceFunction3d(previousPosition, previousDirection);
-            vec3 localNextPosition = customDistanceFunction3d(nextPosition, nextDirection);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
-        vec3 normalCalculationUVPattern(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection, vec2 nextUV, vec2 previousUV) {
-            vec3 localPreviousPosition = customDistanceFunctionPattern(previousPosition, previousDirection, previousUV);
-            vec3 localNextPosition = customDistanceFunctionPattern(nextPosition, nextDirection, nextUV);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
         void main(void) {
-            // vec3 localInterimPosition = position + directionA * distanceFunctionPattern(patternUV);
-            vec3 localInterimPosition = position + directionA * distanceFunction3d(position);
-            // normalVec = normalCalculationUVPattern(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection, nextUVPattern, previousUVPattern);
-            normalVec = normalCalculation3dDistance(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection);
-            // normalVec = normal;
-        
-            letsColor = patternUV;
-            vec4 localPosition = vec4(localInterimPosition , 1.0);
-            gl_Position = worldViewProjection * localPosition;
-        
-            positionVec = gl_Position.xyz;
+            // or, following the path instead of the position in space:
+            // vec3 shifted = customDistanceFunctionPattern(position, directionA, patternUV);
+            vec3 shifted = position + directionA * distanceFunction3d(position);
+            normalVec = normal;
+            positionVec = shifted;
+            gl_Position = worldViewProjection * vec4(shifted, 1.0);
         }`,
-        fragment: `precision highp float;
-
-        varying vec3 normalVec;
-        varying vec3 directionVecA;
-        varying vec3 positionVec;
-        
-        varying vec2 letsColor;
-        
-        void main(void) {
-            // mod(time * 0.01, 1.0), 0.
-            // vec3 color = vec3(.5) + .5 * normalVec;
-            // vec3 color = vec3(mod(letsColor * .1, 1.), 1.);
-            gl_FragColor = vec4(normalVec, 1.0);
-        }`
+        fragment: displacedFragment
     },
     c: {
         vertex: `precision highp float;
@@ -217,26 +165,15 @@ export default {
         
         // Attributes
         attribute vec3 position;
-        attribute vec2 uv;
         attribute vec3 normal;
         attribute vec3 directionA;
-        attribute vec3 directionB;
         attribute vec2 patternUV;
-        
-        // Attributes for normal calculation
-        attribute vec3 previousPosition;
-        attribute vec3 previousDirection;
-        attribute vec2 previousUVPattern;
-        attribute vec3 nextPosition;
-        attribute vec3 nextDirection;
-        attribute vec2 nextUVPattern;
         
         // Uniforms
         uniform mat4 worldViewProjection;
         uniform float time;
         
         // Varying
-        varying vec2 letsColor;
         varying vec3 normalVec;
         varying vec3 positionVec;
         
@@ -332,7 +269,8 @@ export default {
         }
         
         float distanceFunction3d(vec3 position) {
-            float tM = (.501 + .5 * sin(time * 1.));
+            // stays well above 0, or the shape flies off
+            float tM = (.75 + .25 * sin(time * 1.));
             return sdPerlin(position, .01 * tM ) * 100. / tM;
         }
         
@@ -348,76 +286,15 @@ export default {
             return startPosition + direction * distanceFunction3d(startPosition);
         }
         
-        vec3 normalCalculation(vec3 dirA, vec3 dirB) {
-            vec3 p = normalize(dirA);
-            vec3 n = normalize(dirB);
-        
-            float angle = mod(atan(p.x, p.z) - atan(n.x, n.z) + TAU, TAU) * .5;
-        
-            float zxL = length(normal.zx);
-            float dirL = length(n.zx);
-        
-            float lM;
-            if (zxL < 0.001) {
-                lM = 1.0;
-            } else {
-                lM = dirL / zxL;
-            }
-            
-            float cA = cos(angle);
-            float sA = sin(angle);
-        
-            float x = n.x * cA - n.z * sA;
-            float z = n.x * sA + n.z * cA;
-        
-            return vec3(x * lM, normal.y, z * lM);
-        }
-        
-        vec3 normalCalculation3dDistance(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection) {
-            vec3 localPreviousPosition = customDistanceFunction3d(previousPosition, previousDirection);
-            vec3 localNextPosition = customDistanceFunction3d(nextPosition, nextDirection);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
-        vec3 normalCalculationUVPattern(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection, vec2 nextUV, vec2 previousUV) {
-            vec3 localPreviousPosition = customDistanceFunctionPattern(previousPosition, previousDirection, previousUV);
-            vec3 localNextPosition = customDistanceFunctionPattern(nextPosition, nextDirection, nextUV);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
         void main(void) {
-            // vec3 localInterimPosition = position + directionA * distanceFunctionPattern(patternUV);
-            vec3 localInterimPosition = position + directionA * distanceFunction3d(position);
-            // normalVec = normalCalculationUVPattern(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection, nextUVPattern, previousUVPattern);
-            normalVec = normalCalculation3dDistance(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection);
-            // normalVec = normal;
-        
-            letsColor = patternUV;
-            vec4 localPosition = vec4(localInterimPosition , 1.0);
-            gl_Position = worldViewProjection * localPosition;
-        
-            positionVec = gl_Position.xyz;
+            // or, following the path instead of the position in space:
+            // vec3 shifted = customDistanceFunctionPattern(position, directionA, patternUV);
+            vec3 shifted = position + directionA * distanceFunction3d(position);
+            normalVec = normal;
+            positionVec = shifted;
+            gl_Position = worldViewProjection * vec4(shifted, 1.0);
         }`,
-        fragment:`precision highp float;
-
-        varying vec3 normalVec;
-        varying vec3 directionVecA;
-        varying vec3 positionVec;
-        
-        varying vec2 letsColor;
-        
-        void main(void) {
-            // mod(time * 0.01, 1.0), 0.
-            // vec3 color = vec3(.5) + .5 * normalVec;
-            // vec3 color = vec3(mod(letsColor * .1, 1.), 1.);
-            gl_FragColor = vec4(normalVec, 1.0);
-        }`
+        fragment: displacedFragment
     },
     d : {
         vertex: `precision highp float;
@@ -427,26 +304,15 @@ export default {
         
         // Attributes
         attribute vec3 position;
-        attribute vec2 uv;
         attribute vec3 normal;
         attribute vec3 directionA;
-        attribute vec3 directionB;
         attribute vec2 patternUV;
-        
-        // Attributes for normal calculation
-        attribute vec3 previousPosition;
-        attribute vec3 previousDirection;
-        attribute vec2 previousUVPattern;
-        attribute vec3 nextPosition;
-        attribute vec3 nextDirection;
-        attribute vec2 nextUVPattern;
         
         // Uniforms
         uniform mat4 worldViewProjection;
         uniform float time;
         
         // Varying
-        varying vec2 letsColor;
         varying vec3 normalVec;
         varying vec3 positionVec;
         
@@ -562,77 +428,15 @@ export default {
             return startPosition + direction * distanceFunction3d(startPosition);
         }
         
-        vec3 normalCalculation(vec3 dirA, vec3 dirB) {
-            vec3 p = normalize(dirA);
-            vec3 n = normalize(dirB);
-        
-            float angle = mod(atan(p.x, p.z) - atan(n.x, n.z) + TAU, TAU) * .5;
-        
-            float zxL = length(normal.zx);
-            float dirL = length(n.zx);
-        
-            float lM;
-            if (zxL < 0.001) {
-                lM = 1.0;
-            } else {
-                lM = dirL / zxL;
-            }
-            
-            float cA = cos(angle);
-            float sA = sin(angle);
-        
-            float x = n.x * cA - n.z * sA;
-            float z = n.x * sA + n.z * cA;
-        
-            return vec3(x * lM, normal.y, z * lM);
-        }
-        
-        vec3 normalCalculation3dDistance(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection) {
-            vec3 localPreviousPosition = customDistanceFunction3d(previousPosition, previousDirection);
-            vec3 localNextPosition = customDistanceFunction3d(nextPosition, nextDirection);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
-        vec3 normalCalculationUVPattern(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection, vec2 nextUV, vec2 previousUV) {
-            vec3 localPreviousPosition = customDistanceFunctionPattern(previousPosition, previousDirection, previousUV);
-            vec3 localNextPosition = customDistanceFunctionPattern(nextPosition, nextDirection, nextUV);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
         void main(void) {
-            // vec3 localInterimPosition = position + directionA * distanceFunctionPattern(patternUV);
-            vec3 localInterimPosition = position + directionA * distanceFunction3d(position);
-            // normalVec = normalCalculationUVPattern(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection, nextUVPattern, previousUVPattern);
-            normalVec = normalCalculation3dDistance(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection);
-            // normalVec = normal;
-        
-            letsColor = patternUV;
-            vec4 localPosition = vec4(localInterimPosition , 1.0);
-            gl_Position = worldViewProjection * localPosition;
-        
-            positionVec = gl_Position.xyz;
+            // or, following the path instead of the position in space:
+            // vec3 shifted = customDistanceFunctionPattern(position, directionA, patternUV);
+            vec3 shifted = position + directionA * distanceFunction3d(position);
+            normalVec = normal;
+            positionVec = shifted;
+            gl_Position = worldViewProjection * vec4(shifted, 1.0);
         }`,
-        fragment: `precision highp float;
-
-        varying vec3 normalVec;
-        varying vec3 directionVecA;
-        varying vec3 positionVec;
-        
-        varying vec2 letsColor;
-
-        void main(void) {
-            // mod(time * 0.01, 1.0), 0.
-            // vec3 color = vec3(.5) + .5 * normalVec;
-            // vec3 color = vec3(mod(letsColor * .1, 1.), 1.);
-            gl_FragColor = vec4(normalVec, 1.);
-        }
-        `
+        fragment: displacedFragment
     },
     a: {
         vertex: `precision highp float;
@@ -642,26 +446,15 @@ export default {
         
         // Attributes
         attribute vec3 position;
-        attribute vec2 uv;
         attribute vec3 normal;
         attribute vec3 directionA;
-        attribute vec3 directionB;
         attribute vec2 patternUV;
-        
-        // Attributes for normal calculation
-        attribute vec3 previousPosition;
-        attribute vec3 previousDirection;
-        attribute vec2 previousUVPattern;
-        attribute vec3 nextPosition;
-        attribute vec3 nextDirection;
-        attribute vec2 nextUVPattern;
         
         // Uniforms
         uniform mat4 worldViewProjection;
         uniform float time;
         
         // Varying
-        varying vec2 letsColor;
         varying vec3 normalVec;
         varying vec3 positionVec;
         
@@ -777,76 +570,14 @@ export default {
             return startPosition + direction * distanceFunction3d(startPosition);
         }
         
-        vec3 normalCalculation(vec3 dirA, vec3 dirB) {
-            vec3 p = normalize(dirA);
-            vec3 n = normalize(dirB);
-        
-            float angle = mod(atan(p.x, p.z) - atan(n.x, n.z) + TAU, TAU) * .5;
-        
-            float zxL = length(normal.zx);
-            float dirL = length(n.zx);
-        
-            float lM;
-            if (zxL < 0.001) {
-                lM = 1.0;
-            } else {
-                lM = dirL / zxL;
-            }
-            
-            float cA = cos(angle);
-            float sA = sin(angle);
-        
-            float x = n.x * cA - n.z * sA;
-            float z = n.x * sA + n.z * cA;
-        
-            return vec3(x * lM, normal.y, z * lM);
-        }
-        
-        vec3 normalCalculation3dDistance(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection) {
-            vec3 localPreviousPosition = customDistanceFunction3d(previousPosition, previousDirection);
-            vec3 localNextPosition = customDistanceFunction3d(nextPosition, nextDirection);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
-        vec3 normalCalculationUVPattern(vec3 curentPosition, vec3 previousPosition, vec3 nextPosition, vec3 previousDirection, vec3 nextDirection, vec2 nextUV, vec2 previousUV) {
-            vec3 localPreviousPosition = customDistanceFunctionPattern(previousPosition, previousDirection, previousUV);
-            vec3 localNextPosition = customDistanceFunctionPattern(nextPosition, nextDirection, nextUV);
-            vec3 dirA = localPreviousPosition - curentPosition;
-            vec3 dirB = localNextPosition - curentPosition;
-        
-            return normalCalculation(dirA, dirB);
-        }
-        
         void main(void) {
-            // vec3 localInterimPosition = position + directionA * distanceFunctionPattern(patternUV);
-            // vec3 localInterimPosition = position + directionA * distanceFunction3d(position);
-            // normalVec = normalCalculationUVPattern(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection, nextUVPattern, previousUVPattern);
-            // normalVec = normalCalculation3dDistance(localInterimPosition, previousDirection, nextPosition, previousDirection, nextDirection);
+            // or, following the path instead of the position in space:
+            // vec3 shifted = customDistanceFunctionPattern(position, directionA, patternUV);
+            vec3 shifted = position;
             normalVec = normal;
-        
-            // letsColor = patternUV;
-            vec4 localPosition = vec4(position , 1.0);
-            gl_Position = worldViewProjection * localPosition;
-        
-            positionVec = gl_Position.xyz;
+            positionVec = shifted;
+            gl_Position = worldViewProjection * vec4(shifted, 1.0);
         }`,
-        fragment: `precision highp float;
-
-        varying vec3 normalVec;
-        varying vec3 directionVecA;
-        varying vec3 positionVec;
-        
-        varying vec2 letsColor;
-
-        void main(void) {
-            // mod(time * 0.01, 1.0), 0.
-            // vec3 color = vec3(.5) + .5 * normalVec;
-            // vec3 color = vec3(mod(letsColor * .1, 1.), 1.);
-            gl_FragColor = vec4(normalVec, 1.);
-        }
-        `
+        fragment: normalFragment
     },
 }

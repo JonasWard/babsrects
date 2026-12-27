@@ -1,44 +1,24 @@
-const path = require("path");
-const fs = require("fs");
-const HtmlWebpackPlugin = require("html-webpack-plugin");
-const appDirectory = fs.realpathSync(process.cwd());
+const path = require('path');
+const HtmlWebpackPlugin = require('html-webpack-plugin');
 
-module.exports = {
-    entry: path.resolve(appDirectory, "src/app.tsx"), //path to the main .ts file
-    output: {
-        filename: "js/bundleName.js", //name for the js file that is created/compiled in memory
-        clean: true,
-    },
-    resolve: {
-        extensions: [".tsx", ".ts", ".js"],
-    },
-    devServer: {
-        host: "0.0.0.0",
-        port: 8080, //port that we're using for local host (localhost:8080)
-        static: path.resolve(appDirectory, "public"), //tells webpack to serve from the public folder
-        hot: true,
-        devMiddleware: {
-            publicPath: "/",
-        }
-    },
-    module: {
-        rules: [
-            {
-                test: /\.tsx?$/,
-                use: "ts-loader",
-                exclude: /node_modules/,
-            },
-            {
-                test: /\.css$/i,
-                use: ["style-loader", "css-loader"],
-            },
-        ],
-    },
-    plugins: [
-        new HtmlWebpackPlugin({
-            inject: true,
-            template: path.resolve(appDirectory, "public/index.html"),
-        })
+module.exports = (env, argv) => ({
+  entry: path.resolve(__dirname, 'src/App.tsx'),
+  output: {
+    path: path.resolve(__dirname, 'dist'),
+    filename: 'js/[name].[contenthash:8].js',
+    clean: true,
+  },
+  resolve: { extensions: ['.tsx', '.ts', '.js'] },
+  devtool: argv.mode === 'production' ? false : 'eval-source-map',
+  devServer: { port: 8080, hot: true },
+  module: {
+    rules: [
+      { test: /\.tsx?$/, use: 'ts-loader', exclude: /node_modules/ },
+      { test: /\.css$/i, use: ['style-loader', 'css-loader'] },
     ],
-    mode: "development",
-};
+  },
+  plugins: [new HtmlWebpackPlugin({ template: path.resolve(__dirname, 'public/index.html') })],
+  // antd and Babylon are large by nature; the default 244 kB hint is only noise here
+  performance: { hints: false },
+  mode: argv.mode || 'development',
+});

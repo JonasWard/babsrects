@@ -7,11 +7,16 @@
     "noResolve": false,
     "noImplicitAny": false,
     "sourceMap": true,
-    "preserveConstEnums":true,
+    "preserveConstEnums": true,
     "lib": [
-        "dom",
-        "es6"
+      "dom",
+      "dom.iterable",
+      "es2020"
     ],
-    "rootDir": "src"
-  }
+    "skipLibCheck": true,
+    "esModuleInterop": true
+  },
+  "include": [
+    "src"
+  ]
 }
