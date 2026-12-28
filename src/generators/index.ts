@@ -348,7 +348,7 @@ const surface: Generator = {
   id: 'surface',
   name: 'Dynamic surface',
   group: 'Volumes',
-  description: 'A flat sheet that the shaders lift up. Exports are of the flat sheet.',
+  description: 'A flat sheet that the shaders lift up.',
   channels: [],
   tubeRadius: 1,
   material: 'c',

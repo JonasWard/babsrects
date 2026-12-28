@@ -108,7 +108,7 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
   const count = readingCount(readings);
 
   return (
-    <section className='panel readings' aria-label='Readings'>
+    <section className='readings' aria-label='Readings'>
       <header>
         <h2>Readings</h2>
         <Choice
@@ -123,8 +123,6 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
         <span className='note'>
           {hover !== undefined
             ? `Reading ${hover + 1} of ${count}`
-            : used.length === 0
-            ? 'This shape does not use the readings'
             : `Using ${range[0] + 1}–${range[1] + 1} of ${count}`}
         </span>
         <Button variant='link' size='xs' onClick={() => setTable(true)}>
@@ -149,7 +147,6 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
         min={0}
         max={count - 1}
         value={range}
-        disabled={used.length === 0}
         thumbLabels={['First reading', 'Last reading']}
         // a shape needs at least a handful of readings
         minStepsBetweenThumbs={5}

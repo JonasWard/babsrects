@@ -1,7 +1,6 @@
-import { Button } from '@/Components/ui/button';
-import { FolderOpenIcon } from 'lucide-react';
 import * as React from 'react';
 import type { Generator } from '../generators';
+import OpenGcode from './OpenGcode';
 
 interface ShapeListProps {
   generators: Generator[];
@@ -11,7 +10,6 @@ interface ShapeListProps {
 }
 
 const ShapeList: React.FC<ShapeListProps> = ({ generators, selected, onSelect, onOpenGcode }) => {
-  const input = React.useRef<HTMLInputElement>(null);
   const groups = Array.from(new Set(generators.map((g) => g.group)));
 
   return (
@@ -36,21 +34,7 @@ const ShapeList: React.FC<ShapeListProps> = ({ generators, selected, onSelect, o
           </section>
         ))}
       </div>
-      <input
-        ref={input}
-        type='file'
-        hidden
-        accept='.gcode,.gco,.g,.nc'
-        onChange={(e) => {
-          const file = e.target.files[0];
-          e.target.value = ''; // so the same file can be opened again
-          if (file) onOpenGcode(file);
-        }}
-      />
-      <Button variant='outline' size='sm' onClick={() => input.current.click()}>
-        <FolderOpenIcon />
-        Open G-code
-      </Button>
+      <OpenGcode onOpen={onOpenGcode} />
     </nav>
   );
 };

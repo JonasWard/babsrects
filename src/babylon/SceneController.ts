@@ -9,13 +9,16 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
 import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.pure';
 import { Scene } from '@babylonjs/core/scene.pure';
 import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.pure';
-import { registerBabylon } from './register';
 import type { Shape } from '../generators/types';
 import { ParallelTransportMesh, withoutDuplicates } from './geometry/parallelTransportFrames';
 import { createMaterial, MaterialId } from './materials';
-import type { TriangleMesh } from './production/meshExport';
+import { registerBabylon } from './register';
+import { bake, BakedMesh, SourceMesh } from './production/bake';
+import { PATTERNS } from './shaders/patterns';
+import type { ArSession, ArStatus } from './webAR';
 
 export type View = 'perspective' | 'top' | 'front' | 'side';
 
@@ -42,6 +45,10 @@ export class SceneController {
   private camera: ArcRotateCamera;
   private meshes: Mesh[] = [];
   private material?: Material;
+  private look: { id: MaterialId; color: string } = { id: 'plain', color: '#ffffff' };
+  private sky: HemisphericLight;
+  private sun: DirectionalLight;
+  private inAR = false;
   private grid?: LinesMesh;
   private min = Vector3.Zero();
   private max = Vector3.Zero();
@@ -65,10 +72,10 @@ export class SceneController {
     this.scene.useRightHandedSystem = true;
     this.scene.clearColor = new Color4(0, 0, 0, 0);
 
-    const sky = new HemisphericLight('sky', new Vector3(0, 0, 1), this.scene);
+    const sky = (this.sky = new HemisphericLight('sky', new Vector3(0, 0, 1), this.scene));
     sky.intensity = 0.55;
     sky.groundColor = new Color3(0.45, 0.5, 0.55);
-    const sun = new DirectionalLight('sun', new Vector3(0.9, 0.7, -0.6), this.scene);
+    const sun = (this.sun = new DirectionalLight('sun', new Vector3(0.9, 0.7, -0.6), this.scene));
     sun.intensity = 0.55;
 
     this.camera = new ArcRotateCamera('camera', ...VIEWS.perspective, 500, Vector3.Zero(), this.scene);
@@ -90,7 +97,7 @@ export class SceneController {
     this.engine.runRenderLoop(() => {
       const moving = this.animated && this.playing;
       // nothing changes most of the time, so do not keep the graphics card busy
-      if (!moving && performance.now() > this.awakeUntil) return;
+      if (!this.inAR && !moving && performance.now() > this.awakeUntil) return;
       if (moving && this.material instanceof ShaderMaterial) {
         this.time += Math.min(this.engine.getDeltaTime(), 100) / 1000;
         this.material.setFloat('time', this.time);
@@ -174,6 +181,7 @@ export class SceneController {
 
   setMaterial(id: MaterialId, color: string) {
     const previous = this.material;
+    this.look = { id, color };
     this.material = createMaterial(this.scene, id, color);
     if (this.material instanceof ShaderMaterial) this.material.setFloat('time', this.time);
     this.meshes.forEach((m) => (m.material = this.material));
@@ -232,13 +240,76 @@ export class SceneController {
     };
   }
 
-  triangleMeshes(): TriangleMesh[] {
-    return this.meshes.map((m) => ({
-      positions: m.getVerticesData(VertexBuffer.PositionKind),
-      normals: m.getVerticesData(VertexBuffer.NormalKind),
-      uvs: m.getVerticesData(VertexBuffer.UVKind) ?? undefined,
-      indices: m.getIndices(),
-    }));
+  private source(mesh: Mesh): SourceMesh {
+    return {
+      positions: mesh.getVerticesData(VertexBuffer.PositionKind),
+      normals: mesh.getVerticesData(VertexBuffer.NormalKind),
+      indices: mesh.getIndices(),
+      directions: mesh.isVerticesDataPresent('directionA') ? mesh.getVerticesData('directionA') : undefined,
+    };
+  }
+
+  /** what is on screen right now, with the pattern of the shader in the geometry */
+  baked(maxTubeSides = Infinity): BakedMesh {
+    const { id, color } = this.look;
+    if (this.paths.length === 0 || this.tube.divisions <= maxTubeSides)
+      return bake(this.meshes.map((m) => this.source(m)), id, color, this.time);
+
+    const sources = this.meshes.map((m) => {
+      const { curvePoints } = m as ParallelTransportMesh;
+      const light = new ParallelTransportMesh(curvePoints, this.tube.radius, maxTubeSides, undefined, 2, this.scene);
+      const source = this.source(light);
+      light.dispose();
+      return source;
+    });
+    return bake(sources, id, color, this.time);
+  }
+
+  /** the lines to print, moved by the pattern of the shader like the tubes around them */
+  bakedPaths(): Vector3[][] {
+    const pattern = PATTERNS[this.look.id];
+    if (!pattern) return this.paths;
+    return this.meshes.map((m) =>
+      (m as ParallelTransportMesh)
+        ._constructFrames((m as ParallelTransportMesh).curvePoints)
+        .map(({ position: p, normal }) => p.add(normal.scale(pattern(p.x, p.y, p.z, this.time))))
+    );
+  }
+
+  /** shows the shape in the room through the camera of the phone */
+  async startAR(
+    overlay: HTMLElement,
+    onStatus: (status: ArStatus) => void,
+    onEnd: () => void
+  ): Promise<ArSession> {
+    const { startWebAR } = await import(/* webpackChunkName: "webar" */ './webAR');
+
+    // millimetres and z-up to metres and y-up, standing on the origin
+    const [x, y, bottom] = this.baked().base;
+    const model = new TransformNode('model', this.scene);
+    model.scaling.setAll(0.001);
+    model.rotation.x = -Math.PI / 2;
+    model.position.set(-x / 1000, -bottom / 1000, y / 1000);
+    this.meshes.forEach((m) => (m.parent = model));
+    const swapUp = () =>
+      [this.sky, this.sun].forEach(({ direction: d }) =>
+        this.inAR ? d.set(d.x, d.z, -d.y) : d.set(d.x, -d.z, d.y)
+      );
+
+    this.inAR = true;
+    this.grid?.setEnabled(false);
+    swapUp();
+
+    return startWebAR(this.scene, model, overlay, onStatus, () => {
+      this.inAR = false;
+      this.meshes.forEach((m) => (m.parent = null));
+      model.dispose();
+      this.grid?.setEnabled(true);
+      swapUp();
+      this.engine.resize();
+      this.wake(1000);
+      onEnd();
+    });
   }
 
   dispose() {
