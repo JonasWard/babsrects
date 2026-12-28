@@ -9,6 +9,7 @@ import { createSTL } from '../babylon/production/stl';
 import { createUSDZ } from '../babylon/production/usdz';
 import { openQuickLook } from '../babylon/quickLook';
 import { SceneController, Stats, View } from '../babylon/SceneController';
+import type { Surface } from '../babylon/geometry/meshGrowth';
 import type { ArSession, ArStatus } from '../babylon/webAR';
 import { DATASETS, readingCount, sliceReadings } from '../data';
 import { defaultValues, Generator, GENERATORS, ParamValues } from '../generators';
@@ -61,6 +62,8 @@ const Workspace: React.FC = () => {
   const [range, setRange] = React.useState<[number, number]>([0, readingCount(DATASETS[0].readings) - 1]);
   const [stats, setStats] = React.useState<Stats>();
   const [progress, setProgress] = React.useState<'growing' | 'paused' | undefined>();
+  /** a grown surface is being cut into layers */
+  const [slicing, setSlicing] = React.useState(false);
   const [arStatus, setArStatus] = React.useState<ArStatus>();
   const [arSession, setArSession] = React.useState<ArSession>();
   const [error, setError] = React.useState<string>();
@@ -153,17 +156,33 @@ const Workspace: React.FC = () => {
         scene.clear();
         paused.current = false;
         setProgress('growing');
+        setSlicing(false);
+        let grown = false;
         const steps = generator.grow(values, readings);
 
         const tick = () => {
           try {
             const start = performance.now();
             let done = false;
+            let preview: Surface | undefined;
             while (!paused.current && !done && performance.now() - start < FRAME_BUDGET) {
               const step = steps.next();
               done = step.done;
-              if (step.value) scene.addPath(step.value);
+              if (!step.value) {
+                // one layer per frame, or the slicing would be over before you see it
+                if (grown) break;
+                continue;
+              }
+              if ('preview' in step.value) {
+                preview = step.value.preview;
+                grown = true;
+              } else {
+                preview = undefined;
+                scene.addPath(step.value);
+                if (grown) setSlicing(true);
+              }
             }
+            if (preview) scene.showPreview(preview);
             if (!paused.current) {
               scene.fit(framed.current === generator.id ? undefined : 'perspective');
               framed.current = generator.id;
@@ -306,7 +325,7 @@ const Workspace: React.FC = () => {
         {progress && (
           <Button variant='outline' size='sm' className='progress' onClick={togglePause}>
             {progress === 'paused' ? <PlayIcon /> : <PauseIcon />}
-            {progress === 'paused' ? 'Continue growing' : 'Pause growing'}
+            {progress === 'paused' ? 'Continue' : 'Pause'} {slicing ? 'slicing' : 'growing'}
           </Button>
         )}
         {error && (

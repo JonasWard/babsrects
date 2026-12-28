@@ -6,17 +6,19 @@ import { Material } from '@babylonjs/core/Materials/material.pure';
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.pure';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.pure';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
-import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
+import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
 import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.pure';
 import { Scene } from '@babylonjs/core/scene.pure';
 import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.pure';
 import type { Shape } from '../generators/types';
+import type { Surface } from './geometry/meshGrowth';
 import { ParallelTransportMesh, withoutDuplicates } from './geometry/parallelTransportFrames';
 import { createMaterial, MaterialId } from './materials';
 import { registerBabylon } from './register';
-import { bake, BakedMesh, SourceMesh } from './production/bake';
+import { bake, BakedMesh, normalize, smoothNormals, SourceMesh } from './production/bake';
 import { PATTERNS } from './shaders/patterns';
 import type { ArSession, ArStatus } from './webAR';
 
@@ -44,6 +46,8 @@ export class SceneController {
   private scene: Scene;
   private camera: ArcRotateCamera;
   private meshes: Mesh[] = [];
+  /** a surface that is still growing, only to look at */
+  private preview?: Mesh;
   private material?: Material;
   private look: { id: MaterialId; color: string } = { id: 'plain', color: '#ffffff' };
   private sky: HemisphericLight;
@@ -125,19 +129,50 @@ export class SceneController {
     this.meshes.forEach((m) => m.dispose());
     this.meshes = [];
     this.paths = [];
-    this.points = this.length = 0;
-    this.min = new Vector3(Infinity, Infinity, Infinity);
-    this.max = new Vector3(-Infinity, -Infinity, -Infinity);
+    this.length = 0;
+    this.removePreview();
     this.wake();
   }
 
-  private addMesh(mesh: Mesh) {
+  private removePreview() {
+    this.preview?.dispose();
+    this.preview = undefined;
+    this.points = 0;
+    this.min = new Vector3(Infinity, Infinity, Infinity);
+    this.max = new Vector3(-Infinity, -Infinity, -Infinity);
+  }
+
+  /** shows a surface that is still growing, until the next one or the first path */
+  showPreview({ positions, indices }: Surface) {
+    this.removePreview();
+    const normals = normalize(smoothNormals(positions, indices));
+    const mesh = new Mesh('preview', this.scene);
+    const vertexData = new VertexData();
+    Object.assign(vertexData, { positions, indices, normals });
+    vertexData.applyToMesh(mesh);
+    // which way the shaders move it
+    mesh.setVerticesBuffer(new Buffer(this.engine, normals, false, 3).createVertexBuffer('directionA', 0, 3));
+
+    this.points = positions.length / 3;
+    for (let i = 0; i < positions.length; i += 3) {
+      this.min.minimizeInPlaceFromFloats(positions[i], positions[i + 1], positions[i + 2]);
+      this.max.maximizeInPlaceFromFloats(positions[i], positions[i + 1], positions[i + 2]);
+    }
+    this.preview = mesh;
+    this.prepare(mesh);
+  }
+
+  private prepare(mesh: Mesh) {
     mesh.material = this.material ?? null;
     mesh.isPickable = false;
     // the shaders move vertices outside of the bounding box Babylon knows about
     mesh.alwaysSelectAsActiveMesh = true;
-    this.meshes.push(mesh);
     this.wakeWhenReady();
+  }
+
+  private addMesh(mesh: Mesh) {
+    this.prepare(mesh);
+    this.meshes.push(mesh);
   }
 
   private addTube(path: Vector3[]) {
@@ -148,6 +183,7 @@ export class SceneController {
   }
 
   addPath(path: Vector3[]) {
+    if (this.preview) this.removePreview();
     this.paths.push(path);
     path.forEach((v, i) => {
       this.min.minimizeInPlace(v);
@@ -185,6 +221,7 @@ export class SceneController {
     this.material = createMaterial(this.scene, id, color);
     if (this.material instanceof ShaderMaterial) this.material.setFloat('time', this.time);
     this.meshes.forEach((m) => (m.material = this.material));
+    if (this.preview) this.preview.material = this.material;
     previous?.dispose();
     this.wakeWhenReady();
   }
@@ -236,7 +273,7 @@ export class SceneController {
       size: [size.x, size.y, size.z],
       points: this.points,
       length: this.length,
-      triangles: this.meshes.reduce((sum, m) => sum + m.getTotalIndices() / 3, 0),
+      triangles: [...this.meshes, this.preview].reduce((sum, m) => sum + (m?.getTotalIndices() ?? 0) / 3, 0),
     };
   }
 

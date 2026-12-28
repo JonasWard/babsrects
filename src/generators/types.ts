@@ -2,6 +2,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { Scene } from '@babylonjs/core/scene.pure';
 import type { MaterialId } from '../babylon/materials';
+import type { Surface } from '../babylon/geometry/meshGrowth';
 import type { Channel, Readings } from '../data';
 
 export type ParamValue = number | string;
@@ -19,6 +20,9 @@ export interface Shape {
   meshes?: (scene: Scene) => Mesh[];
 }
 
+/** a path to add, or a surface to look at until the first path is there. Nothing is a moment to pause */
+export type Step = Vector3[] | { preview: Surface } | undefined;
+
 export interface Generator {
   id: string;
   name: string;
@@ -30,8 +34,8 @@ export interface Generator {
   tubeRadius: number;
   material?: MaterialId;
   build?: (params: any, readings: Readings) => Shape;
-  /** for shapes that take a while: every yielded path is shown as soon as it is there */
-  grow?: (params: any, readings: Readings) => Steps<Vector3[] | undefined>;
+  /** for shapes that take a while: what it yields is shown as soon as it is there */
+  grow?: (params: any, readings: Readings) => Steps<Step>;
 }
 
 // the built-in type, as its name is taken by the interface above
