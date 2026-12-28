@@ -1,15 +1,28 @@
-import { CaretRightOutlined, PauseOutlined } from '@ant-design/icons';
+import { CameraOutlined, CaretRightOutlined, PauseOutlined } from '@ant-design/icons';
 import { Button, message } from 'antd';
 import * as React from 'react';
 import { MATERIALS } from '../babylon/materials';
 import { createGcode, GcodeSettings, parseGcode } from '../babylon/production/gcode';
-import { createOBJ, createSTL, download } from '../babylon/production/meshExport';
+import { download } from '../babylon/production/download';
+import { createGLB } from '../babylon/production/glb';
+import { createSTL } from '../babylon/production/stl';
+import { createUSDZ } from '../babylon/production/usdz';
+import { openQuickLook } from '../babylon/quickLook';
 import { SceneController, Stats, View } from '../babylon/SceneController';
+import type { ArSession, ArStatus } from '../babylon/webAR';
 import { DATASETS, readingCount, sliceReadings } from '../data';
 import { defaultValues, Generator, GENERATORS, ParamValues } from '../generators';
+import ArOverlay from './ArOverlay';
+import Drawer from './Drawer';
+import ExportPanel, { MeshFormat } from './ExportPanel';
+import Logo from './Logo';
+import OpenGcode from './OpenGcode';
 import ReadingsStrip from './ReadingsStrip';
-import SettingsPanel, { COLORS, Look } from './SettingsPanel';
 import ShapeList from './ShapeList';
+import ShapeSettings, { COLORS, Look } from './ShapeSettings';
+import ShapeTabs from './ShapeTabs';
+import { useArSupport } from './useArSupport';
+import { MOBILE, useMedia } from './useMedia';
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'perspective', label: 'Perspective' },
@@ -20,16 +33,23 @@ const VIEWS: { id: View; label: string }[] = [
 
 const FRAME_BUDGET = 12; // ms
 
+/** the AR viewer of Apple gets slow with more than about 100,000 triangles */
+const AR_TRIANGLES = 100000;
+const AR_TUBE_SIDES = 5;
+
 const datasetReadings = (id: string) => DATASETS.find((d) => d.id === id).readings;
 
 const int = (v: number) => Math.round(v).toLocaleString('en');
 
 const Workspace: React.FC = () => {
+  const mobile = useMedia(MOBILE);
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const controller = React.useRef<SceneController>();
   /** shape the camera was last pointed at, changing a parameter should not move it */
   const framed = React.useRef<string>();
   const paused = React.useRef(false);
+  const arOverlay = React.useRef<HTMLDivElement>(null);
+  const arSupport = useArSupport();
 
   const [imported, setImported] = React.useState<Generator>();
   const [selected, setSelected] = React.useState(GENERATORS[0].id);
@@ -41,6 +61,8 @@ const Workspace: React.FC = () => {
   const [range, setRange] = React.useState<[number, number]>([0, readingCount(DATASETS[0].readings) - 1]);
   const [stats, setStats] = React.useState<Stats>();
   const [progress, setProgress] = React.useState<'growing' | 'paused' | undefined>();
+  const [arStatus, setArStatus] = React.useState<ArStatus>();
+  const [arSession, setArSession] = React.useState<ArSession>();
   const [error, setError] = React.useState<string>();
 
   const generators = imported ? [...GENERATORS, imported] : GENERATORS;
@@ -182,17 +204,87 @@ const Workspace: React.FC = () => {
 
   const fileName = generator.name.replace(/\.\w+$/, '').replace(/[^\w-]+/g, '-').toLowerCase();
 
-  const exportMesh = (kind: 'stl' | 'obj') => {
-    const meshes = controller.current.triangleMeshes();
-    download(kind === 'stl' ? [createSTL(meshes)] : createOBJ(meshes), `${fileName}.${kind}`);
+  const exportMesh = (format: MeshFormat) => {
+    const mesh = controller.current.baked();
+    const data = { stl: createSTL, glb: createGLB, usdz: createUSDZ }[format](mesh, generator.name);
+    download(data, `${fileName}.${format}`);
+  };
+
+  const viewInAR = async () => {
+    try {
+      if (arSupport === 'quicklook') {
+        const sides = stats.triangles > AR_TRIANGLES ? AR_TUBE_SIDES : undefined;
+        openQuickLook(createUSDZ(controller.current.baked(sides)));
+        return;
+      }
+      const session = await controller.current.startAR(arOverlay.current, setArStatus, () => {
+        setArStatus(undefined);
+        setArSession(undefined);
+      });
+      setArSession(session);
+    } catch (e) {
+      console.warn(e);
+      message.error('AR could not start. Check that this site may use the camera, and try again.');
+    }
   };
 
   const exportGcode = (settings: GcodeSettings) =>
-    download([createGcode(controller.current.paths, settings)], `${fileName}.gcode`);
+    download(createGcode(controller.current.bakedPaths(), settings), `${fileName}.gcode`);
 
+  const animated = MATERIALS.find((m) => m.id === look.material).animated;
+  const busy = progress !== undefined || !stats;
+  const hasPaths = stats ? stats.length > 0 : true;
+
+  const settings = (
+    <ShapeSettings
+      generator={generator}
+      values={values}
+      onChange={(id, value) => setParams((p) => ({ ...p, [selected]: { ...p[selected], [id]: value } }))}
+      onReset={() => setParams((p) => ({ ...p, [selected]: {} }))}
+      look={look}
+      onLook={({ color: newColor, ...rest }) => {
+        if (newColor) setColor(newColor);
+        else setLooks((l) => ({ ...l, [selected]: { ...l[selected], ...rest } }));
+      }}
+      playing={playing}
+      onPlaying={setPlaying}
+      hasPaths={hasPaths}
+    />
+  );
+
+  const readingsStrip = usesReadings && (
+    <ReadingsStrip
+      datasetId={datasetId}
+      onDataset={(id) => {
+        setDatasetId(id);
+        setRange([0, readingCount(datasetReadings(id)) - 1]);
+      }}
+      range={range}
+      onRange={setRange}
+      used={generator.channels}
+    />
+  );
+
+  const exportPanel = (
+    <ExportPanel
+      shape={selected}
+      patterned={animated}
+      hasPaths={hasPaths}
+      busy={busy}
+      inline={mobile}
+      onExport={exportMesh}
+      onExportGcode={exportGcode}
+    />
+  );
+
+  // the 3D view stays in the same place in both layouts, so it survives rotating a phone
   return (
-    <div className='workspace'>
-      <ShapeList generators={generators} selected={selected} onSelect={setSelected} onOpenGcode={openGcode} />
+    <div className={mobile ? 'workspace mobile' : 'workspace'}>
+      {mobile ? (
+        <ShapeTabs generators={generators} selected={selected} onSelect={setSelected} />
+      ) : (
+        <ShapeList generators={generators} selected={selected} onSelect={setSelected} onOpenGcode={openGcode} />
+      )}
 
       <main>
         <canvas ref={canvas} aria-label={`3D view of ${generator.name}`} />
@@ -217,6 +309,11 @@ const Workspace: React.FC = () => {
             {error}
           </div>
         )}
+        {arSupport && (
+          <Button className='ar-button' type='primary' icon={<CameraOutlined />} disabled={busy} onClick={viewInAR}>
+            View in AR
+          </Button>
+        )}
         {stats && !error && (
           <dl className='stats'>
             <div>
@@ -240,35 +337,36 @@ const Workspace: React.FC = () => {
           </dl>
         )}
       </main>
+      <ArOverlay ref={arOverlay} status={arStatus} session={arSession} />
 
-      <ReadingsStrip
-        datasetId={datasetId}
-        onDataset={(id) => {
-          setDatasetId(id);
-          setRange([0, readingCount(datasetReadings(id)) - 1]);
-        }}
-        range={range}
-        onRange={setRange}
-        used={generator.channels}
-      />
-
-      <SettingsPanel
-        generator={generator}
-        values={values}
-        onChange={(id, value) => setParams((p) => ({ ...p, [selected]: { ...p[selected], [id]: value } }))}
-        onReset={() => setParams((p) => ({ ...p, [selected]: {} }))}
-        look={look}
-        onLook={({ color: newColor, ...rest }) => {
-          if (newColor) setColor(newColor);
-          else setLooks((l) => ({ ...l, [selected]: { ...l[selected], ...rest } }));
-        }}
-        playing={playing}
-        onPlaying={setPlaying}
-        hasPaths={stats ? stats.length > 0 : true}
-        busy={progress !== undefined || !stats}
-        onExport={exportMesh}
-        onExportGcode={exportGcode}
-      />
+      {mobile ? (
+        <Drawer
+          onResized={() => controller.current?.fit()}
+          tabs={[
+            { id: 'settings', label: 'Settings', content: settings },
+            ...(readingsStrip ? [{ id: 'readings', label: 'Readings', content: readingsStrip }] : []),
+            {
+              id: 'export',
+              label: 'Export',
+              content: (
+                <>
+                  {exportPanel}
+                  <OpenGcode onOpen={openGcode} />
+                </>
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <>
+          {readingsStrip && <div className='panel readings-area'>{readingsStrip}</div>}
+          <aside className='panel side' aria-label='Settings'>
+            <Logo />
+            <div className='side-scroll'>{settings}</div>
+            {exportPanel}
+          </aside>
+        </>
+      )}
     </div>
   );
 };

@@ -73,7 +73,9 @@ const Chart: React.FC<{
 
 const ReadingsTable: React.FC<{ readings: Readings }> = ({ readings }) => (
   <Table
+    className='readings-table'
     size='small'
+    scroll={{ x: true }}
     rowKey='index'
     pagination={{ pageSize: 10, showSizeChanger: false }}
     dataSource={readings.light.map((_, i) => ({
@@ -99,7 +101,7 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
   const count = readingCount(readings);
 
   return (
-    <section className='panel readings' aria-label='Readings'>
+    <section className='readings' aria-label='Readings'>
       <header>
         <h2>Readings</h2>
         <Select
@@ -115,8 +117,6 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
         <span className='note'>
           {hover !== undefined
             ? `Reading ${hover + 1} of ${count}`
-            : used.length === 0
-            ? 'This shape does not use the readings'
             : `Using ${range[0] + 1}–${range[1] + 1} of ${count}`}
         </span>
         <Button type='link' size='small' onClick={() => setTable(true)}>
@@ -141,7 +141,6 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
         min={0}
         max={count - 1}
         value={range}
-        disabled={used.length === 0}
         tooltipVisible={false}
         {...handleLabel(['First reading', 'Last reading'])}
         // a shape needs at least a handful of readings

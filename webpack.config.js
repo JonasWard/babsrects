@@ -6,6 +6,7 @@ module.exports = (env, argv) => ({
   output: {
     path: path.resolve(__dirname, 'dist'),
     filename: 'js/[name].[contenthash:8].js',
+    chunkFilename: 'js/[name].[contenthash:8].js',
     clean: true,
   },
   resolve: { extensions: ['.tsx', '.ts', '.js'] },
@@ -14,6 +15,7 @@ module.exports = (env, argv) => ({
   module: {
     rules: [
       { test: /\.tsx?$/, use: 'ts-loader', exclude: /node_modules/ },
+      { test: /\.svg$/i, type: 'asset/resource', generator: { filename: 'img/[name].[contenthash:8][ext]' } },
       { test: /\.css$/i, use: ['style-loader', 'css-loader'] },
     ],
   },

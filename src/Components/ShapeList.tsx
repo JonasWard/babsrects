@@ -1,7 +1,6 @@
-import { FolderOpenOutlined } from '@ant-design/icons';
-import { Button, Upload } from 'antd';
 import * as React from 'react';
 import type { Generator } from '../generators';
+import OpenGcode from './OpenGcode';
 
 interface ShapeListProps {
   generators: Generator[];
@@ -35,18 +34,7 @@ const ShapeList: React.FC<ShapeListProps> = ({ generators, selected, onSelect, o
           </section>
         ))}
       </div>
-      <Upload
-        accept='.gcode,.gco,.g,.nc'
-        showUploadList={false}
-        beforeUpload={(file) => {
-          onOpenGcode(file);
-          return false;
-        }}
-      >
-        <Button block icon={<FolderOpenOutlined />}>
-          Open G-code
-        </Button>
-      </Upload>
+      <OpenGcode onOpen={onOpenGcode} />
     </nav>
   );
 };
