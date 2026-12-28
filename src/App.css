@@ -129,6 +129,35 @@ button[aria-pressed='true'][data-slot='button'] { background: var(--accent-wash)
 .settings .note.good { color: #20603f; }
 .note svg { width: 16px; height: 16px; }
 
+/* stages of a growth, on a timeline below the 3D view */
+.stages header { display: flex; align-items: center; gap: 6px 10px; }
+.stage-presets { display: flex; flex-wrap: wrap; flex: 1; gap: 6px; }
+.stages header button { height: 28px; font-size: 13px; }
+.stage-blocks { display: flex; gap: 4px; margin-top: 10px; }
+.stage-blocks button { flex: 1 1 0; min-width: 96px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 3px solid transparent; border-radius: 8px; background: #1b3d46; color: #fff; text-align: left; overflow: hidden; cursor: pointer; }
+.stage-blocks button[aria-pressed='true'] { border-color: var(--accent); }
+.stage-blocks img, .no-picture { flex: none; width: 76px; height: 60px; }
+.stage-blocks strong, .stage-blocks span span { display: block; font-weight: 600; }
+.stage-blocks span span { font-weight: 400; font-size: 13px; color: #c2d4d8; }
+.stage-moment { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 34px; padding: 0 2px; }
+.stage-moment span:last-child { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.stage-form { margin-bottom: 12px; }
+.stage-form header { display: flex; justify-content: space-between; align-items: baseline; }
+.settings .stage-form h3, .drawer .stage-form h3 { border: 0; margin: 0; padding: 0; font-size: 15px; font-weight: 600; }
+.stage-form header span { color: var(--ink-soft); }
+.places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.places button[data-slot='button'] { flex-direction: column; gap: 4px; height: auto; padding: 8px 4px; font-weight: 400; }
+.places button[data-slot='button'] svg { width: 50px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.stages.compact { margin-bottom: 18px; }
+.stages.compact h2 { display: none; }
+.stages.compact header { flex-direction: column; align-items: stretch; }
+.compact .stage-presets { flex-wrap: nowrap; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.compact .stage-presets button { flex: none; }
+.stages.compact header button { height: 44px; padding: 0 12px; }
+.compact .stage-blocks { flex-direction: column; }
+.compact .stage-blocks button { flex: none; padding: 3px 12px 3px 6px; }
+.compact .stage-moment { grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 12px; }
+
 /* settings */
 .side { grid-area: settings; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
 .side > .logo { align-self: flex-end; margin: 4px 8px 0; }

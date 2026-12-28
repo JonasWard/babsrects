@@ -9,11 +9,12 @@ import { createSTL } from '../babylon/production/stl';
 import { createUSDZ } from '../babylon/production/usdz';
 import { openQuickLook } from '../babylon/quickLook';
 import { SceneController, Stats, View } from '../babylon/SceneController';
-import type { Surface } from '../babylon/geometry/meshGrowth';
+import type { Stage, Surface } from '../babylon/geometry/meshGrowth';
 import type { Light } from '../babylon/geometry/treeGrowth';
 import type { ArSession, ArStatus } from '../babylon/webAR';
 import { DATASETS, readingCount, sliceReadings } from '../data';
-import { defaultValues, Generator, GENERATORS, ParamValue, ParamValues } from '../generators';
+import { defaultValues, Generator, GENERATORS, ParamValue, ParamValues, Preview } from '../generators';
+import { growthSteps } from '../generators/stages';
 import ArOverlay from './ArOverlay';
 import Drawer from './Drawer';
 import ExportPanel, { MeshFormat } from './ExportPanel';
@@ -25,6 +26,9 @@ import ReadingsStrip from './ReadingsStrip';
 import ShapeList from './ShapeList';
 import ShapeSettings, { COLORS, Look } from './ShapeSettings';
 import ShapeTabs from './ShapeTabs';
+import StageForm from './StageForm';
+import StageTimeline from './StageTimeline';
+import { thumbnail } from './thumbnail';
 import { useArSupport } from './useArSupport';
 import { MOBILE, useMedia } from './useMedia';
 
@@ -44,6 +48,9 @@ const SETTLING_TIME = 150; // ms
 /** the AR viewer of Apple gets slow with more than about 100,000 triangles */
 const AR_TRIANGLES = 100000;
 const AR_TUBE_SIDES = 5;
+
+/** number of moments of a growth that are kept to look back at */
+const MOMENTS = 24;
 
 const datasetReadings = (id: string) => DATASETS.find((d) => d.id === id).readings;
 
@@ -107,8 +114,14 @@ const Workspace: React.FC = () => {
 
   const lightsParam = generator.params.find((p) => p.kind === 'lights');
   const lights = lightsParam && (values[lightsParam.id] as Light[]);
-  const [chosenLight, setChosenLight] = React.useState(0);
-  React.useEffect(() => setChosenLight(0), [generator]);
+  const stagesParam = generator.params.find((p) => p.kind === 'stages');
+  const stages = stagesParam && (values[stagesParam.id] as Stage[]);
+  /** the light or the stage that is being changed */
+  const [chosen, setChosen] = React.useState(0);
+  React.useEffect(() => setChosen(0), [generator]);
+  const moments = React.useRef<{ step: number; surface: Surface }[]>([]);
+  const [step, setStep] = React.useState(0);
+  const [pictures, setPictures] = React.useState<string[]>([]);
   const around = React.useMemo(
     () => (lightsParam?.kind === 'lights' ? lightsParam.around(values) : undefined),
     [lightsParam, values]
@@ -185,6 +198,19 @@ const Workspace: React.FC = () => {
         setProgress('growing');
         setSlicing(false);
         let grown = false;
+        moments.current = [];
+        setPictures([]);
+        setStep(0);
+        const staged = generator.params.find((p) => p.kind === 'stages');
+        const interval = staged ? Math.ceil(growthSteps(values[staged.id] as Stage[]) / MOMENTS) : 0;
+        const remember = ({ preview, step, ended }: Preview) => {
+          if (step === undefined) return;
+          setStep(step);
+          if (step % interval !== 0 && ended === undefined) return;
+          const surface = { positions: Float32Array.from(preview.positions), indices: Uint32Array.from(preview.indices) };
+          moments.current.push({ step, surface });
+          if (ended !== undefined) setPictures((all) => [...all, thumbnail(surface)]);
+        };
         const steps = generator.grow(values, readings);
 
         const tick = () => {
@@ -203,6 +229,7 @@ const Workspace: React.FC = () => {
               if ('preview' in step.value) {
                 preview = step.value.preview;
                 grown = true;
+                remember(step.value);
               } else {
                 preview = undefined;
                 scene.addPath(step.value);
@@ -264,7 +291,17 @@ const Workspace: React.FC = () => {
     download(data, `${fileName}.${format}`);
   };
 
+  const lookAt = (wantedStep: number) => {
+    setStep(wantedStep);
+    const finished = wantedStep >= growthSteps(stages);
+    const closest = moments.current.reduce((a, b) =>
+      Math.abs(b.step - wantedStep) < Math.abs(a.step - wantedStep) ? b : a
+    );
+    controller.current.showMoment(finished ? undefined : closest.surface);
+  };
+
   const viewInAR = async () => {
+    if (stages) lookAt(growthSteps(stages));
     try {
       if (arSupport === 'quicklook') {
         const sides = stats.triangles > AR_TRIANGLES ? AR_TUBE_SIDES : undefined;
@@ -306,9 +343,9 @@ const Workspace: React.FC = () => {
       playing={playing}
       onPlaying={setPlaying}
       hasPaths={hasPaths}
-      chosenLight={chosenLight}
-      onChooseLight={setChosenLight}
-      withoutLights={mobile}
+      chosen={chosen}
+      onChoose={setChosen}
+      onlyNumbers={mobile}
     />
   );
 
@@ -322,6 +359,20 @@ const Workspace: React.FC = () => {
       range={range}
       onRange={setRange}
       used={generator.channels}
+    />
+  );
+
+  const timeline = stages && (
+    <StageTimeline
+      stages={stages}
+      onChange={(v) => change(stagesParam.id, v)}
+      chosen={chosen}
+      onChoose={setChosen}
+      pictures={pictures}
+      step={step}
+      onStep={lookAt}
+      growing={busy || shown !== wanted}
+      compact={mobile}
     />
   );
 
@@ -354,8 +405,8 @@ const Workspace: React.FC = () => {
             around={around}
             lights={lights}
             onChange={(index, light) => change(lightsParam.id, lights.map((l, i) => (i === index ? light : l)))}
-            chosen={chosenLight}
-            onChoose={setChosenLight}
+            chosen={chosen}
+            onChoose={setChosen}
           />
         )}
         <div className='views'>
@@ -426,9 +477,28 @@ const Workspace: React.FC = () => {
                         compact
                         lights={lights}
                         onChange={(v) => change(lightsParam.id, v)}
-                        chosen={chosenLight}
-                        onChoose={setChosenLight}
+                        chosen={chosen}
+                        onChoose={setChosen}
                       />
+                    ),
+                  },
+                ]
+              : []),
+            ...(stages
+              ? [
+                  {
+                    id: 'stages',
+                    label: 'Stages',
+                    content: (
+                      <>
+                        {timeline}
+                        <StageForm
+                          stages={stages}
+                          onChange={(v) => change(stagesParam.id, v)}
+                          chosen={chosen}
+                          onChoose={setChosen}
+                        />
+                      </>
                     ),
                   },
                 ]
@@ -449,7 +519,7 @@ const Workspace: React.FC = () => {
         />
       ) : (
         <>
-          {readingsStrip && <div className='panel readings-area'>{readingsStrip}</div>}
+          {(readingsStrip || timeline) && <div className='panel readings-area'>{readingsStrip || timeline}</div>}
           <aside className='panel side' aria-label='Settings'>
             <Logo />
             <div className='side-scroll'>{settings}</div>

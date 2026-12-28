@@ -48,6 +48,8 @@ export class SceneController {
   private meshes: Mesh[] = [];
   /** a surface that is still growing, only to look at */
   private preview?: Mesh;
+  /** an earlier moment of the growth, shown instead of the shape itself */
+  private moment?: Mesh;
   private material?: Material;
   private look: { id: MaterialId; color: string } = { id: 'plain', color: '#ffffff' };
   private sky: HemisphericLight;
@@ -135,6 +137,7 @@ export class SceneController {
     this.meshes = [];
     this.paths = [];
     this.length = 0;
+    this.showMoment();
     this.removePreview();
     this.wake();
   }
@@ -147,24 +150,36 @@ export class SceneController {
     this.max = new Vector3(-Infinity, -Infinity, -Infinity);
   }
 
-  /** shows a surface that is still growing, until the next one or the first path */
-  showPreview({ positions, indices }: Surface) {
-    this.removePreview();
+  private surfaceMesh({ positions, indices }: Surface) {
     const normals = normalize(smoothNormals(positions, indices));
-    const mesh = new Mesh('preview', this.scene);
+    const mesh = new Mesh('surface', this.scene);
     const vertexData = new VertexData();
     Object.assign(vertexData, { positions, indices, normals });
     vertexData.applyToMesh(mesh);
     // which way the shaders move it
     mesh.setVerticesBuffer(new Buffer(this.engine, normals, false, 3).createVertexBuffer('directionA', 0, 3));
+    this.prepare(mesh);
+    return mesh;
+  }
 
+  /** looks back at a surface of before, or at the shape itself again. The shape does not change */
+  showMoment(surface?: Surface) {
+    this.moment?.dispose();
+    this.moment = surface && this.surfaceMesh(surface);
+    this.meshes.forEach((m) => m.setEnabled(!surface));
+    this.wake();
+  }
+
+  /** shows a surface that is still growing, until the next one or the first path */
+  showPreview(surface: Surface) {
+    this.removePreview();
+    const { positions } = surface;
     this.points = positions.length / 3;
     for (let i = 0; i < positions.length; i += 3) {
       this.min.minimizeInPlaceFromFloats(positions[i], positions[i + 1], positions[i + 2]);
       this.max.maximizeInPlaceFromFloats(positions[i], positions[i + 1], positions[i + 2]);
     }
-    this.preview = mesh;
-    this.prepare(mesh);
+    this.preview = this.surfaceMesh(surface);
   }
 
   private prepare(mesh: Mesh) {
@@ -177,6 +192,7 @@ export class SceneController {
 
   private addMesh(mesh: Mesh) {
     this.prepare(mesh);
+    if (this.moment) mesh.setEnabled(false);
     this.meshes.push(mesh);
   }
 
@@ -226,7 +242,7 @@ export class SceneController {
     this.material = createMaterial(this.scene, id, color);
     if (this.material instanceof ShaderMaterial) this.material.setFloat('time', this.time);
     this.meshes.forEach((m) => (m.material = this.material));
-    if (this.preview) this.preview.material = this.material;
+    [this.preview, this.moment].forEach((m) => m && (m.material = this.material));
     previous?.dispose();
     this.wakeWhenReady();
   }

@@ -3,6 +3,8 @@ import type { Piece } from './treeGrowth';
 
 /** loops shorter than this are too small to print, in mm */
 const SHORTEST_LOOP = 5;
+/** how far a line may be off, which is less than a printer can show, in mm */
+const TOLERANCE = 0.05;
 
 /** follows the line from edge to edge until it is back where it started */
 const linkLoops = (following: Map<number, number>, points: Map<number, Vector3>): Vector3[][] => {
@@ -64,6 +66,34 @@ const nearest = (loop: Vector3[], to: Vector3) => {
   return { index, distance };
 };
 
+/** leaves out points that are practically on the line between the others (Ramer-Douglas-Peucker) */
+const simplify = (path: Vector3[]): Vector3[] => {
+  const keep = new Uint8Array(path.length);
+  keep[0] = keep[path.length - 1] = 1;
+  // both ends of a closed path are the same point, so it has to be split somewhere first
+  const middle = path.reduce((b, v, i) => (Vector3.DistanceSquared(v, path[0]) > Vector3.DistanceSquared(path[b], path[0]) ? i : b), 0);
+  keep[middle] = 1;
+  const parts = [[0, middle], [middle, path.length - 1]];
+  while (parts.length > 0) {
+    const [start, end] = parts.pop();
+    const [a, b] = [path[start], path[end]];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const squared = dx * dx + dy * dy || 1;
+    let furthest = 0;
+    let index = -1;
+    for (let i = start + 1; i < end; i++) {
+      const [x, y] = [path[i].x - a.x, path[i].y - a.y];
+      const t = Math.max(0, Math.min(1, (x * dx + y * dy) / squared));
+      const distance = (x - dx * t) ** 2 + (y - dy * t) ** 2;
+      if (distance > furthest) [furthest, index] = [distance, i];
+    }
+    if (furthest < TOLERANCE ** 2) continue;
+    keep[index] = 1;
+    parts.push([start, index], [index, end]);
+  }
+  return path.filter((_, i) => keep[i]);
+};
+
 /** closed paths, each starting at the point closest to where the one before ended */
 const toPaths = (all: Vector3[][], start: Vector3): Vector3[][] => {
   const loops = all.filter((loop) => lengthOf(loop) >= SHORTEST_LOOP);
@@ -76,7 +106,7 @@ const toPaths = (all: Vector3[][], start: Vector3): Vector3[][] => {
     const { index } = options[best];
     const path = [...loop.slice(index), ...loop.slice(0, index)];
     path.push(path[0].clone());
-    paths.push(path);
+    paths.push(simplify(path));
     end = path[0];
   }
   return paths;

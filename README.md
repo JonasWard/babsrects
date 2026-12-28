@@ -48,13 +48,21 @@ Add an entry to `src/generators/index.ts`. The settings panel, view and exports 
   yield `{ preview }`, a surface to look at until the first path is there: see `blob`, which grows a mesh
   and slices it when it is done.
 
+Besides numbers and choices, two kinds of settings bring their own controls:
+
+- `lights`: directional lights, as arrows in the 3D view and as a list. See `tree`.
+- `stages`: parts of a growth with their own character, on a timeline below the 3D view. The shape has to
+  yield the number of the step with every preview, and which stage ended with it. See `blob`.
+
+Slow shapes start again shortly after the last change, so not for every step of a drag.
+
 ## Where things are
 
 | Folder                   | Contents                                               |
 | ------------------------ | ------------------------------------------------------ |
 | `src/generators`         | all the shapes and their settings                      |
 | `src/shapeGen`           | from readings to paths, smoothing and rounding         |
-| `src/babylon/geometry`   | tubes, curves, growth of lines and surfaces, slicing, half-edge cells |
+| `src/babylon/geometry`   | tubes, curves, growth of lines, surfaces and trees, slicing, half-edge cells |
 | `src/babylon/production` | baking the shader pattern, STL, GLB, USDZ and G-code   |
 | `src/babylon/shaders`    | the shader patterns (`shaders.ts`), and the same in code for exports (`patterns.ts`): keep both in sync |
 | `src/Components`         | the interface                                          |

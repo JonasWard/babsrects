@@ -18,6 +18,7 @@ import { laplacianSmoothing, numberRemapping, resample, sampleSpline, VASE_PROFI
 import { dataToColumn, lightAndSoundToWall } from '../shapeGen/dataToShape';
 import { DEFAULT_LIGHTS } from './lights';
 import { seededRandom } from './random';
+import { growthSteps, STAGE_PRESETS } from './stages';
 import type { Generator, Param } from './types';
 
 export * from './types';
@@ -208,17 +209,13 @@ const blob: Generator = {
   name: 'Growing blob',
   group: 'Growth',
   description:
-    'A sphere that grows into folds like coral, and is cut into layers when it is done. It has overhangs, so it needs support or a material that can take them.',
+    'A sphere that grows in stages, and is cut into layers when it is done. It has overhangs, so it needs support or a material that can take them.',
   channels: [],
   tubeRadius: 1,
   params: [
-    number('steps', 'Growth steps', 80, 10, 300),
+    { kind: 'stages', id: 'stages', label: 'Stages', value: STAGE_PRESETS[0].stages },
     number('radius', 'Start radius', 25, 10, 100, 1, 'mm'),
-    number('boundary', 'Boundary radius', 100, 30, 300, 1, 'mm', 'The folds stay inside a sphere of this size'),
-    number('detail', 'Detail', 5, 3, 15, 0.5, 'mm', 'Size of the triangles. The folds get smaller with it, and so does the shape'),
-    number('rate', 'Growth rate', 0.02, 0.005, 0.1, 0.005, undefined, 'Faster gives more and tighter folds'),
-    number('repulsion', 'Repulsion', 0.6, 0.1, 1.5, 0.05, undefined, 'How hard the folds push each other away'),
-    number('stiffness', 'Stiffness', 0.6, 0.1, 1, 0.05, undefined, 'How smooth the surface tries to be. Folds can touch when it is low'),
+    number('boundary', 'Boundary radius', 200, 30, 300, 1, 'mm', 'The folds stay inside a sphere of this size'),
     layerHeight(2),
     seed,
   ],
@@ -226,22 +223,23 @@ const blob: Generator = {
     const surface = new MeshGrowth({
       radius: Math.min(p.radius, p.boundary - 1),
       boundary: p.boundary,
-      edgeLength: p.detail,
-      rate: p.rate,
-      repulsion: p.repulsion,
-      stiffness: p.stiffness,
+      stages: p.stages,
       random: seededRandom(p.seed),
     });
-    yield { preview: surface };
-    for (let i = 0; i < p.steps + SETTLING_STEPS; i++) {
-      if (i < p.steps) surface.grow();
-      else surface.relax();
+    yield { preview: surface, step: 0 };
+    const steps = growthSteps(p.stages);
+    for (let step = 1; step <= steps; step++) {
+      const ended = surface.grow();
+      yield { preview: surface, step, ended };
+    }
+    for (let i = 0; i < SETTLING_STEPS; i++) {
+      surface.relax();
       yield { preview: surface };
     }
     surface.smooth(SMOOTHING_ROUNDS);
-    yield { preview: surface };
+    const { positions, indices } = surface.subdivided();
 
-    for (const paths of sliceMesh(surface.positions, surface.indices, p.layerHeight)) {
+    for (const paths of sliceMesh(positions, indices, p.layerHeight)) {
       yield* paths;
       yield undefined;
     }

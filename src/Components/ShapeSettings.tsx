@@ -2,6 +2,7 @@ import { Button } from '@/Components/ui/button';
 import { Switch } from '@/Components/ui/switch';
 import { CheckIcon, TriangleAlertIcon } from 'lucide-react';
 import * as React from 'react';
+import type { Stage } from '../babylon/geometry/meshGrowth';
 import type { Light } from '../babylon/geometry/treeGrowth';
 import { MATERIALS, MaterialId } from '../babylon/materials';
 import { defaultValues, Generator, ParamValue, ParamValues } from '../generators';
@@ -9,6 +10,7 @@ import Choice from './Choice';
 import Field from './Field';
 import LightsField from './LightsField';
 import NumberField from './NumberField';
+import StageForm from './StageForm';
 
 export interface Look {
   radius: number;
@@ -35,10 +37,11 @@ interface ShapeSettingsProps {
   playing: boolean;
   onPlaying: (playing: boolean) => void;
   hasPaths: boolean;
-  chosenLight: number;
-  onChooseLight: (index: number) => void;
-  /** the lights are somewhere else */
-  withoutLights?: boolean;
+  /** which light or stage */
+  chosen: number;
+  onChoose: (index: number) => void;
+  /** the lights and stages are somewhere else */
+  onlyNumbers?: boolean;
 }
 
 const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
@@ -61,13 +64,23 @@ const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
 
       {generator.params.map((p) => {
         if (p.kind === 'lights')
-          return props.withoutLights ? null : (
+          return props.onlyNumbers ? null : (
             <LightsField
               key={p.id}
               lights={values[p.id] as Light[]}
               onChange={(v) => props.onChange(p.id, v)}
-              chosen={props.chosenLight}
-              onChoose={props.onChooseLight}
+              chosen={props.chosen}
+              onChoose={props.onChoose}
+            />
+          );
+        if (p.kind === 'stages')
+          return props.onlyNumbers ? null : (
+            <StageForm
+              key={p.id}
+              stages={values[p.id] as Stage[]}
+              onChange={(v) => props.onChange(p.id, v)}
+              chosen={props.chosen}
+              onChoose={props.onChoose}
             />
           );
         if (p.kind === 'choice')
