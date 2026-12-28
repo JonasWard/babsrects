@@ -48,6 +48,7 @@ export class SceneController {
   private points = 0;
   private length = 0;
   private awakeUntil = 0;
+  private waiting = false;
   private time = 0;
   private observer: ResizeObserver;
 
@@ -101,6 +102,17 @@ export class SceneController {
     this.awakeUntil = Math.max(this.awakeUntil, performance.now() + duration);
   };
 
+  /** the built-in shaders are downloaded when they are first needed, which can take longer than any fixed time */
+  private wakeWhenReady() {
+    this.wake();
+    if (this.waiting) return;
+    this.waiting = true;
+    this.scene.executeWhenReady(() => {
+      this.waiting = false;
+      this.wake();
+    });
+  }
+
   clear() {
     this.meshes.forEach((m) => m.dispose());
     this.meshes = [];
@@ -117,7 +129,7 @@ export class SceneController {
     // the shaders move vertices outside of the bounding box Babylon knows about
     mesh.alwaysSelectAsActiveMesh = true;
     this.meshes.push(mesh);
-    this.wake();
+    this.wakeWhenReady();
   }
 
   private addTube(path: Vector3[]) {
@@ -165,7 +177,7 @@ export class SceneController {
     if (this.material instanceof ShaderMaterial) this.material.setFloat('time', this.time);
     this.meshes.forEach((m) => (m.material = this.material));
     previous?.dispose();
-    this.wake(1000); // shaders compile in the background
+    this.wakeWhenReady();
   }
 
   /** fits the shape in the view, leaves the direction as it is when no view is given */
@@ -185,7 +197,7 @@ export class SceneController {
     this.camera.panningSensibility = 1500 / radius;
     if (view) [this.camera.alpha, this.camera.beta] = VIEWS[view];
     this.drawGrid(size);
-    this.wake();
+    this.wakeWhenReady();
   }
 
   /** the print bed, a line every 10, 50 or 100 mm */
