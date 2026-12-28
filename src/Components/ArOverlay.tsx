@@ -1,4 +1,4 @@
-import { Button } from 'antd';
+import { Button } from '@/Components/ui/button';
 import * as React from 'react';
 import type { ArSession, ArStatus } from '../babylon/webAR';
 
@@ -16,11 +16,11 @@ const ArOverlay = React.forwardRef<HTMLDivElement, { status?: ArStatus; session?
         <>
           <p role='status'>{HINTS[status.phase]}</p>
           <div className='ar-buttons'>
-            {status.phase === 'placed' && <Button onClick={session?.move}>Move</Button>}
+            {status.phase === 'placed' && <Button variant='outline' onClick={session?.move}>Move</Button>}
             {Math.abs(status.scale - 1) > 0.005 && (
-              <Button onClick={session?.realSize}>Real size (now {Math.round(status.scale * 100)}%)</Button>
+              <Button variant='outline' onClick={session?.realSize}>Real size (now {Math.round(status.scale * 100)}%)</Button>
             )}
-            <Button onClick={session?.end}>Close</Button>
+            <Button variant='outline' onClick={session?.end}>Close</Button>
           </div>
         </>
       )}

@@ -1,7 +1,9 @@
-import { Button, Select, Switch } from 'antd';
+import { Button } from '@/Components/ui/button';
+import { Switch } from '@/Components/ui/switch';
 import * as React from 'react';
 import { MATERIALS, MaterialId } from '../babylon/materials';
 import { defaultValues, Generator, ParamValue, ParamValues } from '../generators';
+import Choice from './Choice';
 import Field from './Field';
 import NumberField from './NumberField';
 
@@ -43,7 +45,7 @@ const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
       <header>
         <h2>{generator.name}</h2>
         {changed && (
-          <Button type='link' size='small' onClick={props.onReset}>
+          <Button variant='link' size='xs' onClick={props.onReset}>
             Reset
           </Button>
         )}
@@ -65,9 +67,8 @@ const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
           />
         ) : (
           <Field key={p.id} label={p.label} hint={p.hint}>
-            <Select
-              size='small'
-              aria-label={p.label}
+            <Choice
+              label={p.label}
               value={values[p.id] as string}
               options={p.options}
               onChange={(v) => props.onChange(p.id, v)}
@@ -84,9 +85,8 @@ const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
         </>
       )}
       <Field label='Material'>
-        <Select
-          size='small'
-          aria-label='Material'
+        <Choice
+          label='Material'
           value={look.material}
           options={MATERIALS.map((m) => ({ value: m.id, label: m.label }))}
           onChange={(material: MaterialId) => onLook({ material })}
@@ -111,7 +111,7 @@ const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
       )}
       {animated && (
         <Field label='Animate'>
-          <Switch size='small' aria-label='Animate' checked={props.playing} onChange={props.onPlaying} />
+          <Switch aria-label='Animate' checked={props.playing} onCheckedChange={props.onPlaying} />
         </Field>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 
 export const sdGyroid = (v: Vector3, scale: number): number => {
   const { x, y, z } = v.scale(scale);

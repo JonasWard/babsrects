@@ -1,9 +1,7 @@
-import { InputNumber, Slider } from 'antd';
+import { Slider } from '@/Components/ui/slider';
 import * as React from 'react';
 import Field from './Field';
-
-/** rc-slider supports this, the types of antd just do not mention it */
-export const handleLabel = (label: string | string[]) => ({ ariaLabelForHandle: label } as {});
+import NumberInput from './NumberInput';
 
 interface NumberFieldProps {
   label: string;
@@ -16,18 +14,11 @@ interface NumberFieldProps {
   onChange: (value: number) => void;
 }
 
-const NumberField: React.FC<NumberFieldProps> = ({ label, hint, unit, onChange, ...range }) => (
+const NumberField: React.FC<NumberFieldProps> = ({ label, hint, unit, value, onChange, ...range }) => (
   <Field label={label} hint={hint}>
     <div className='number-field'>
-      <Slider {...range} tooltipVisible={false} onChange={onChange} {...handleLabel(label)} />
-      <InputNumber
-        {...range}
-        size='small'
-        controls={false}
-        addonAfter={unit}
-        aria-label={label}
-        onChange={(v) => typeof v === 'number' && onChange(v)}
-      />
+      <Slider {...range} value={[value]} thumbLabels={[label]} onValueChange={([v]) => onChange(v)} />
+      <NumberInput {...range} label={label} unit={unit} value={value} onChange={onChange} />
     </div>
   </Field>
 );

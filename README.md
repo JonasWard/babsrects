@@ -56,3 +56,12 @@ Add an entry to `src/generators/index.ts`. The settings panel, view and exports 
 | `src/babylon/production` | baking the shader pattern, STL, GLB, USDZ and G-code   |
 | `src/babylon/shaders`    | the shader patterns (`shaders.ts`), and the same in code for exports (`patterns.ts`): keep both in sync |
 | `src/Components`         | the interface                                          |
+| `src/Components/ui`      | [shadcn/ui](https://ui.shadcn.com) components, copied in so only what is used is shipped |
+
+## Keeping the bundle small
+
+- Import Babylon from its `.pure` modules (`@babylonjs/core/scene.pure`): only those can be tree-shaken.
+  Importing them does nothing by itself, so what Babylon needs at runtime is switched on in
+  `src/babylon/register.ts`. If the console says something "needs to be imported before", add it there.
+- Babylon downloads its built-in shaders separately, when they are first used. Most of the small files in
+  `dist/js` are for WebGPU and are never downloaded.

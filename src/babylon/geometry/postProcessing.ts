@@ -1,4 +1,4 @@
-import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 import { sdGyroid } from './distanceFunctions';
 
 export type OffsetFunction = (v: Vector2, h: number, hIndex: number) => number;

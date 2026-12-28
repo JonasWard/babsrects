@@ -5,7 +5,7 @@ export const supportsQuickLook = () => {
 };
 
 /** opens the AR viewer of Apple itself */
-export const openQuickLook = (usdz: Uint8Array) => {
+export const openQuickLook = (usdz: Uint8Array<ArrayBuffer>) => {
   const url = URL.createObjectURL(new Blob([usdz], { type: 'model/vnd.usdz+zip' }));
   const a = document.createElement('a');
   a.rel = 'ar';

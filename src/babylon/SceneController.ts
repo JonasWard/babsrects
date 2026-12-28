@@ -1,21 +1,21 @@
-import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
-import '@babylonjs/core/Culling/ray';
-import { Engine } from '@babylonjs/core/Engines/engine';
-import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
-import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
-import { Material } from '@babylonjs/core/Materials/material';
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { VertexBuffer } from '@babylonjs/core/Meshes/buffer';
-import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
-import { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import { Scene } from '@babylonjs/core/scene';
-import { LinesBuilder } from '@babylonjs/core/Meshes/Builders/linesBuilder';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.pure';
+import { Engine } from '@babylonjs/core/Engines/engine.pure';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.pure';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.pure';
+import { Material } from '@babylonjs/core/Materials/material.pure';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.pure';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.pure';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
+import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh.pure';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.pure';
+import { Scene } from '@babylonjs/core/scene.pure';
+import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.pure';
 import type { Shape } from '../generators/types';
 import { ParallelTransportMesh, withoutDuplicates } from './geometry/parallelTransportFrames';
 import { createMaterial, MaterialId } from './materials';
+import { registerBabylon } from './register';
 import { bake, BakedMesh, SourceMesh } from './production/bake';
 import { PATTERNS } from './shaders/patterns';
 import type { ArSession, ArStatus } from './webAR';
@@ -55,6 +55,7 @@ export class SceneController {
   private points = 0;
   private length = 0;
   private awakeUntil = 0;
+  private waiting = false;
   private time = 0;
   private observer: ResizeObserver;
 
@@ -64,6 +65,7 @@ export class SceneController {
   animated = false;
 
   constructor(private canvas: HTMLCanvasElement) {
+    registerBabylon();
     this.engine = new Engine(canvas, true, {}, true);
     this.scene = new Scene(this.engine);
     // same handedness as the printer and the exported files, z is up
@@ -108,6 +110,17 @@ export class SceneController {
     this.awakeUntil = Math.max(this.awakeUntil, performance.now() + duration);
   };
 
+  /** the built-in shaders are downloaded when they are first needed, which can take longer than any fixed time */
+  private wakeWhenReady() {
+    this.wake();
+    if (this.waiting) return;
+    this.waiting = true;
+    this.scene.executeWhenReady(() => {
+      this.waiting = false;
+      this.wake();
+    });
+  }
+
   clear() {
     this.meshes.forEach((m) => m.dispose());
     this.meshes = [];
@@ -124,7 +137,7 @@ export class SceneController {
     // the shaders move vertices outside of the bounding box Babylon knows about
     mesh.alwaysSelectAsActiveMesh = true;
     this.meshes.push(mesh);
-    this.wake();
+    this.wakeWhenReady();
   }
 
   private addTube(path: Vector3[]) {
@@ -173,7 +186,7 @@ export class SceneController {
     if (this.material instanceof ShaderMaterial) this.material.setFloat('time', this.time);
     this.meshes.forEach((m) => (m.material = this.material));
     previous?.dispose();
-    this.wake(1000); // shaders compile in the background
+    this.wakeWhenReady();
   }
 
   /** fits the shape in the view, leaves the direction as it is when no view is given */
@@ -193,7 +206,7 @@ export class SceneController {
     this.camera.panningSensibility = 1500 / radius;
     if (view) [this.camera.alpha, this.camera.beta] = VIEWS[view];
     this.drawGrid(size);
-    this.wake();
+    this.wakeWhenReady();
   }
 
   /** the print bed, a line every 10, 50 or 100 mm */
@@ -212,7 +225,7 @@ export class SceneController {
       lines.push([new Vector3(centerX + o, centerY - half, z), new Vector3(centerX + o, centerY + half, z)]);
       lines.push([new Vector3(centerX - half, centerY + o, z), new Vector3(centerX + half, centerY + o, z)]);
     }
-    this.grid = LinesBuilder.CreateLineSystem('grid', { lines }, this.scene);
+    this.grid = CreateLineSystem('grid', { lines }, this.scene);
     this.grid.color = new Color3(0.27, 0.42, 0.46);
     this.grid.isPickable = false;
   }

@@ -1,4 +1,5 @@
-import { Button, Popover } from 'antd';
+import { Button } from '@/Components/ui/button';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/Components/ui/popover';
 import * as React from 'react';
 import { DEFAULT_GCODE_SETTINGS, GcodeSettings } from '../babylon/production/gcode';
 import NumberField from './NumberField';
@@ -41,7 +42,7 @@ const GcodeForm: React.FC<{ disabled?: boolean; onDownload: (settings: GcodeSett
       <NumberField label='Centre x' unit='mm' min={0} max={1000} value={settings.center.x} onChange={setCenter('x')} />
       <NumberField label='Centre y' unit='mm' min={0} max={1000} value={settings.center.y} onChange={setCenter('y')} />
       <NumberField label='Bed height' hint='Z of the first layer on your machine' unit='mm' min={0} max={1000} step={0.1} value={settings.center.z} onChange={setCenter('z')} />
-      <Button type='primary' block disabled={disabled} onClick={() => onDownload(settings)}>
+      <Button size='sm' className='mt-3 w-full' disabled={disabled} onClick={() => onDownload(settings)}>
         Download G-code
       </Button>
     </div>
@@ -66,7 +67,7 @@ const ExportPanel: React.FC<ExportPanelProps> = ({
     ? 'Exports have the pattern as it is right now'
     : undefined;
   const meshButtons = FORMATS.map(({ id, use }) => (
-    <Button key={id} title={use} disabled={busy} onClick={() => onExport(id)}>
+    <Button key={id} variant='outline' size='sm' title={use} disabled={busy} onClick={() => onExport(id)}>
       {id.toUpperCase()}
       {inline && <small>{use}</small>}
     </Button>
@@ -98,13 +99,12 @@ const ExportPanel: React.FC<ExportPanelProps> = ({
       <span>{note ?? 'Export'}</span>
       <div className='exports'>
         {meshButtons}
-        <Popover
-          trigger='click'
-          placement='topRight'
-          title='Printer settings'
-          visible={printing}
-          onVisibleChange={setPrinting}
-          content={
+        <Popover open={printing} onOpenChange={setPrinting}>
+          <PopoverTrigger asChild>
+            <Button size='sm' className='gcode-button' disabled={busy || !hasPaths}>G-code</Button>
+          </PopoverTrigger>
+          <PopoverContent side='top' align='end' className='w-auto' aria-label='Printer settings'>
+            <PopoverTitle>Printer settings</PopoverTitle>
             <div className='gcode-popover'>
               {warning}
               <GcodeForm
@@ -114,9 +114,7 @@ const ExportPanel: React.FC<ExportPanelProps> = ({
                 }}
               />
             </div>
-          }
-        >
-          <Button type='primary' className='gcode-button' disabled={busy || !hasPaths}>G-code</Button>
+          </PopoverContent>
         </Popover>
       </div>
     </footer>

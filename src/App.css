@@ -1,3 +1,28 @@
+@import 'tailwindcss' source('./');
+@import 'tw-animate-css';
+
+/* the names the components in Components/ui use, in the colours of the app */
+@theme inline {
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--hover);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--line);
+  --color-muted-foreground: var(--ink-soft);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: #b3261e;
+  --color-border: var(--line);
+  --color-input: #c3ced1;
+  --color-ring: var(--accent);
+}
+/* borders without a colour of their own */
+@layer base { * { border-color: var(--line); } }
+
 :root {
   --ink: #15282d;
   --ink-soft: #566a70;
@@ -10,7 +35,7 @@
 }
 
 html, body, #root { height: 100%; margin: 0; }
-body { color: var(--ink); background: var(--surface); overflow: hidden; }
+body { font: 14px/1.57 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif; color: var(--ink); background: var(--surface); overflow: hidden; }
 h1, h2, h3, p, dl, dd, figure { margin: 0; color: inherit; }
 
 .workspace {
@@ -27,20 +52,19 @@ h1, h2, h3, p, dl, dd, figure { margin: 0; color: inherit; }
 .shapes h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; padding: 0 8px 8px; }
 .shapes-scroll { flex: 1; overflow-y: auto; min-height: 0; margin-bottom: 12px; }
 .shapes h2 { font-size: 13px; font-weight: 400; color: var(--ink-soft); padding: 12px 8px 4px; }
-.open-gcode, .open-gcode .ant-upload { display: block; }
 .shape {
   display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none;
   text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .shape:hover { background: var(--hover); }
 .shape[aria-current='true'] { background: var(--accent-wash); color: #96391c; font-weight: 600; }
-button:focus-visible, .has-hint:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:not([data-slot]):focus-visible, .has-hint:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* 3D view */
 main { grid-area: view; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #29505a, var(--deep) 75%); }
 main canvas { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
 main canvas:active { cursor: grabbing; }
-.views, .progress, .stats, .error, main .ar-button { z-index: 1; }
+.views, .progress, .stats, .error, .notice, main .ar-button { z-index: 1; }
 .views { position: absolute; top: 12px; left: 12px; display: flex; gap: 2px; }
 .views button { border: 0; padding: 5px 10px; border-radius: 6px; background: rgba(8, 24, 28, 0.55); color: #dfeaec; cursor: pointer; }
 .views button:hover { background: rgba(8, 24, 28, 0.9); }
@@ -48,12 +72,13 @@ main canvas:active { cursor: grabbing; }
 .stats { position: absolute; left: 12px; bottom: 12px; padding: 6px 12px; border-radius: 6px; background: rgba(8, 24, 28, 0.6); display: flex; flex-wrap: wrap; gap: 4px 24px; pointer-events: none; color: #fff; font-variant-numeric: tabular-nums; }
 .stats dt { font-size: 12px; font-weight: 400; color: #a9c1c6; }
 .error { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(340px, 80%); padding: 14px 16px; border-radius: 8px; background: var(--surface); }
+.notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); max-width: 80%; padding: 8px 14px; border-radius: 6px; background: var(--surface); box-shadow: 0 4px 16px rgba(8, 24, 28, 0.35); }
 
 main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .ar-overlay:not([hidden]) { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: max(24px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom)); touch-action: none; user-select: none; -webkit-user-select: none; background: none; }
 .ar-overlay p { padding: 8px 16px; border-radius: 20px; background: rgba(8, 24, 28, 0.75); color: #fff; font-size: 16px; text-align: center; }
 .ar-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.ar-buttons .ant-btn { height: 48px; padding: 0 20px; border-radius: 24px; font-size: 16px; }
+.ar-buttons button { height: 48px; padding: 0 20px; border-radius: 24px; font-size: 16px; }
 
 /* settings */
 .side { grid-area: settings; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
@@ -75,17 +100,15 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .field-label { line-height: 1.25; }
 .has-hint { text-decoration: underline dotted #9fb0b5; text-underline-offset: 3px; cursor: help; justify-self: start; }
 .number-field { display: grid; grid-template-columns: minmax(0, 1fr) 82px; align-items: center; gap: 10px; }
-.number-field .ant-slider { margin: 0 4px; }
-.number-field .ant-input-number, .number-field .ant-input-number-group-wrapper { width: 100%; }
-.number-field .ant-input-number-group-addon { padding: 0 5px; font-size: 12px; color: var(--ink-soft); background: none; }
-.number-field .ant-input-number-input { padding: 0 5px; }
+.number-input { position: relative; }
+.number-input.with-unit input { padding-right: var(--unit-width); }
+.number-input span { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--ink-soft); pointer-events: none; }
 .swatches { display: flex; gap: 8px; }
 .swatches button { width: 24px; height: 24px; border-radius: 50%; border: 1px solid rgba(21, 40, 45, 0.25); padding: 0; cursor: pointer; }
 .swatches button[aria-checked='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 .gcode-form { width: 330px; max-width: 80vw; }
 .gcode-form .field { grid-template-columns: 84px minmax(0, 1fr); }
-.gcode-form .number-field { grid-template-columns: minmax(0, 1fr) 108px; }
-.gcode-form > .ant-btn { margin-top: 12px; }
+.gcode-form .number-field { grid-template-columns: minmax(0, 1fr) 136px; }
 
 .exports .gcode-button { grid-column: 1 / -1; }
 .gcode-popover { width: 330px; max-width: 80vw; }
@@ -94,7 +117,7 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 /* readings */
 .readings-area { grid-area: readings; border-top: 1px solid var(--line); padding: 10px 16px 6px; }
 .readings header { display: flex; align-items: center; gap: 12px; }
-.readings .ant-select { width: 170px; }
+.readings header [role='combobox'] { width: 170px; }
 .readings .note { flex: 1; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-top: 8px; }
 .chart figcaption { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; white-space: nowrap; }
@@ -108,7 +131,7 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .chart .outside { fill: var(--surface); opacity: 0.8; }
 .chart.unused .line { stroke: #9fb0b5; }
 .chart.unused .area { fill: #9fb0b5; }
-.readings > .ant-slider { margin: 8px 6px; }
+.readings > .range { padding: 8px 0; }
 
 /* phones */
 .mobile { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: 'shapes' 'view' 'drawer'; height: 100vh; height: 100dvh; }
@@ -133,14 +156,14 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .drawer .open-gcode { margin-top: 20px; }
 .drawer .field { min-height: 44px; }
 /* anything below 16px makes iOS zoom in on the page */
-.drawer .ant-input-number-input, .drawer .ant-select { font-size: 16px; }
-.drawer .number-field { grid-template-columns: minmax(0, 1fr) 92px; gap: 14px; }
+.drawer .number-input input, .drawer [role='combobox'] { height: 36px; font-size: 16px; }
+.drawer .number-field { grid-template-columns: minmax(0, 1fr) 100px; gap: 14px; }
 .drawer .gcode-form { width: auto; max-width: none; }
-.drawer .gcode-form .number-field { grid-template-columns: minmax(0, 1fr) 128px; }
-.drawer .ant-slider-handle { width: 22px; height: 22px; margin-top: -9px; }
+.drawer .gcode-form .number-field { grid-template-columns: minmax(0, 1fr) 136px; }
+.drawer [data-slot='slider-thumb'] { width: 22px; height: 22px; }
 .drawer .swatches button { width: 32px; height: 32px; }
-.drawer .gcode-form > .ant-btn, .drawer .open-gcode .ant-btn { height: 44px; }
-.drawer .exports .ant-btn { height: auto; padding: 8px 4px; white-space: normal; }
+.drawer .gcode-form > button, .drawer .open-gcode button { height: 44px; }
+.drawer .exports button { display: block; height: auto; padding: 8px 4px; white-space: normal; }
 .exports small { display: block; font-size: 12px; line-height: 1.3; opacity: 0.75; }
 .export-inline h2 { margin-top: 16px; }
 .export-inline h2:first-child { margin-top: 0; }
@@ -149,10 +172,10 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .drawer .chart figcaption { flex-direction: column; gap: 0; }
 .drawer .readings header { flex-wrap: wrap; }
 .drawer .readings .note { flex: 1 1 100%; order: 1; }
-.drawer .readings header .ant-btn { margin-left: auto; }
+.drawer .readings header [data-slot='button'] { margin-left: auto; }
 .drawer .chart svg { touch-action: pan-y; height: 40px; }
 .drawer .readings { display: flex; flex-direction: column; }
-.drawer .readings > .ant-slider { margin: 14px 8px; }
+.drawer .readings > .range { margin: 14px 8px; }
 .drawer .charts { order: 1; margin-top: 0; }
 .mobile .progress { top: 52px; right: auto; left: 12px; }
 /* no room for both the shape and its numbers while the drawer is open */
@@ -163,12 +186,6 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .mobile .ar-button ~ .stats { bottom: 64px; }
 .mobile .stats { gap: 4px 16px; }
 .mobile .stats div:nth-last-child(1) { display: none; }
-
-@media (max-width: 600px) {
-  .ant-modal-body { padding: 8px; }
-  .readings-table .ant-table { font-size: 13px; }
-  .readings-table .ant-table-small .ant-table-cell { padding: 6px; }
-}
 
 /* phones on their side: everything next to each other instead of below */
 @media (max-height: 480px) and (orientation: landscape) {

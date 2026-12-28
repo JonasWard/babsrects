@@ -1,5 +1,5 @@
-import { CameraOutlined, CaretRightOutlined, PauseOutlined } from '@ant-design/icons';
-import { Button, message } from 'antd';
+import { Button } from '@/Components/ui/button';
+import { CameraIcon, PauseIcon, PlayIcon } from 'lucide-react';
 import * as React from 'react';
 import { MATERIALS } from '../babylon/materials';
 import { createGcode, GcodeSettings, parseGcode } from '../babylon/production/gcode';
@@ -44,9 +44,9 @@ const int = (v: number) => Math.round(v).toLocaleString('en');
 const Workspace: React.FC = () => {
   const mobile = useMedia(MOBILE);
   const canvas = React.useRef<HTMLCanvasElement>(null);
-  const controller = React.useRef<SceneController>();
+  const controller = React.useRef<SceneController>(undefined);
   /** shape the camera was last pointed at, changing a parameter should not move it */
-  const framed = React.useRef<string>();
+  const framed = React.useRef<string>(undefined);
   const paused = React.useRef(false);
   const arOverlay = React.useRef<HTMLDivElement>(null);
   const arSupport = useArSupport();
@@ -64,6 +64,7 @@ const Workspace: React.FC = () => {
   const [arStatus, setArStatus] = React.useState<ArStatus>();
   const [arSession, setArSession] = React.useState<ArSession>();
   const [error, setError] = React.useState<string>();
+  const [notice, setNotice] = React.useState<string>();
 
   const generators = imported ? [...GENERATORS, imported] : GENERATORS;
   const generator = generators.find((g) => g.id === selected);
@@ -85,6 +86,12 @@ const Workspace: React.FC = () => {
     () => (usesReadings ? sliceReadings(datasetReadings(datasetId), [from, to]) : undefined),
     [usesReadings, datasetId, from, to]
   );
+
+  React.useEffect(() => {
+    if (!notice) return;
+    const handle = setTimeout(() => setNotice(undefined), 6000);
+    return () => clearTimeout(handle);
+  }, [notice]);
 
   React.useEffect(() => {
     try {
@@ -185,9 +192,10 @@ const Workspace: React.FC = () => {
   const openGcode = async (file: File) => {
     const paths = parseGcode(await file.text());
     if (paths.length === 0) {
-      message.error(`No extruded lines found in ${file.name}`);
+      setNotice(`No extruded lines found in ${file.name}`);
       return;
     }
+    setNotice(undefined);
     const id = `gcode-${Date.now()}`;
     setImported({
       id,
@@ -224,7 +232,7 @@ const Workspace: React.FC = () => {
       setArSession(session);
     } catch (e) {
       console.warn(e);
-      message.error('AR could not start. Check that this site may use the camera, and try again.');
+      setNotice('AR could not start. Check that this site may use the camera, and try again.');
     }
   };
 
@@ -296,11 +304,8 @@ const Workspace: React.FC = () => {
           ))}
         </div>
         {progress && (
-          <Button
-            className='progress'
-            icon={progress === 'paused' ? <CaretRightOutlined /> : <PauseOutlined />}
-            onClick={togglePause}
-          >
+          <Button variant='outline' size='sm' className='progress' onClick={togglePause}>
+            {progress === 'paused' ? <PlayIcon /> : <PauseIcon />}
             {progress === 'paused' ? 'Continue growing' : 'Pause growing'}
           </Button>
         )}
@@ -310,9 +315,15 @@ const Workspace: React.FC = () => {
           </div>
         )}
         {arSupport && (
-          <Button className='ar-button' type='primary' icon={<CameraOutlined />} disabled={busy} onClick={viewInAR}>
+          <Button className='ar-button' size='sm' disabled={busy} onClick={viewInAR}>
+            <CameraIcon />
             View in AR
           </Button>
+        )}
+        {notice && (
+          <div className='notice' role='alert'>
+            {notice}
+          </div>
         )}
         {stats && !error && (
           <dl className='stats'>

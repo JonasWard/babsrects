@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 
 export interface GcodeSettings {
   /** nozzle temperature in °C */

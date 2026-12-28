@@ -76,7 +76,7 @@ const splitAtFolds = (mesh: BakedMesh) => {
   return { positions, normals: allNormals, indices, uvs };
 };
 
-export const createUSDZ = (mesh: BakedMesh): Uint8Array => {
+export const createUSDZ = (mesh: BakedMesh): Uint8Array<ArrayBuffer> => {
   const patterned = mesh.color === 'normals';
   const { positions, normals, indices, uvs } = patterned ? splitAtFolds(mesh) : { ...mesh, uvs: [] };
   const [cx, cy, bottom] = mesh.base;

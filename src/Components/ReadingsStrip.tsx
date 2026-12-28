@@ -1,8 +1,11 @@
-import { Button, Modal, Select, Slider, Table } from 'antd';
+import { Button } from '@/Components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/Components/ui/dialog';
+import { Slider } from '@/Components/ui/slider';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/Components/ui/table';
 import * as React from 'react';
 import { Channel, CHANNELS, DATASETS, Readings, readingCount } from '../data';
 import { getMax, getMin } from '../shapeGen/dataHandling';
-import { handleLabel } from './NumberField';
+import Choice from './Choice';
 
 interface ReadingsStripProps {
   datasetId: string;
@@ -72,26 +75,30 @@ const Chart: React.FC<{
 });
 
 const ReadingsTable: React.FC<{ readings: Readings }> = ({ readings }) => (
-  <Table
-    className='readings-table'
-    size='small'
-    scroll={{ x: true }}
-    rowKey='index'
-    pagination={{ pageSize: 10, showSizeChanger: false }}
-    dataSource={readings.light.map((_, i) => ({
-      index: i + 1,
-      ...Object.fromEntries(CHANNELS.map((c) => [c.id, readings[c.id][i]])),
-    }))}
-    columns={[
-      { title: 'Reading', dataIndex: 'index' },
-      ...CHANNELS.map((c) => ({
-        title: c.unit ? `${c.label} (${c.unit})` : c.label,
-        dataIndex: c.id,
-        align: 'right' as const,
-        render: (v: number) => format(v, c.digits, ''),
-      })),
-    ]}
-  />
+  <Table containerClassName='max-h-[60vh] overflow-y-auto' className='tabular-nums'>
+    <TableHeader className='sticky top-0 bg-background shadow-[0_1px_0_var(--line)]'>
+      <TableRow>
+        <TableHead>Reading</TableHead>
+        {CHANNELS.map((c) => (
+          <TableHead key={c.id} className='text-right'>
+            {c.unit ? `${c.label} (${c.unit})` : c.label}
+          </TableHead>
+        ))}
+      </TableRow>
+    </TableHeader>
+    <TableBody>
+      {readings.light.map((_, i) => (
+        <TableRow key={i}>
+          <TableCell className='py-1.5'>{i + 1}</TableCell>
+          {CHANNELS.map((c) => (
+            <TableCell key={c.id} className='py-1.5 text-right'>
+              {format(readings[c.id][i], c.digits, '')}
+            </TableCell>
+          ))}
+        </TableRow>
+      ))}
+    </TableBody>
+  </Table>
 );
 
 const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, range, onRange, used }) => {
@@ -104,9 +111,8 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
     <section className='readings' aria-label='Readings'>
       <header>
         <h2>Readings</h2>
-        <Select
-          size='small'
-          aria-label='Dataset'
+        <Choice
+          label='Dataset'
           value={datasetId}
           options={DATASETS.map((d) => ({ value: d.id, label: d.label }))}
           onChange={(id) => {
@@ -119,7 +125,7 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
             ? `Reading ${hover + 1} of ${count}`
             : `Using ${range[0] + 1}–${range[1] + 1} of ${count}`}
         </span>
-        <Button type='link' size='small' onClick={() => setTable(true)}>
+        <Button variant='link' size='xs' onClick={() => setTable(true)}>
           Table
         </Button>
       </header>
@@ -137,18 +143,21 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
         ))}
       </div>
       <Slider
-        range
+        className='range'
         min={0}
         max={count - 1}
         value={range}
-        tooltipVisible={false}
-        {...handleLabel(['First reading', 'Last reading'])}
+        thumbLabels={['First reading', 'Last reading']}
         // a shape needs at least a handful of readings
-        onChange={([a, b]: [number, number]) => b - a >= 5 && onRange([a, b])}
+        minStepsBetweenThumbs={5}
+        onValueChange={([a, b]) => onRange([a, b])}
       />
-      <Modal title='Readings' visible={table} footer={null} width={680} onCancel={() => setTable(false)}>
-        <ReadingsTable readings={readings} />
-      </Modal>
+      <Dialog open={table} onOpenChange={setTable}>
+        <DialogContent className='sm:max-w-[680px]' aria-describedby={undefined}>
+          <DialogTitle>Readings</DialogTitle>
+          <ReadingsTable readings={readings} />
+        </DialogContent>
+      </Dialog>
     </section>
   );
 };

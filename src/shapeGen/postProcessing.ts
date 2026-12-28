@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 
 /**
  * One round of Catmull-Clark style smoothing of an open polyline.

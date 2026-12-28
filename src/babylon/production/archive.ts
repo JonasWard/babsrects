@@ -24,7 +24,7 @@ const ascii = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
 const bigEndian = (v: number) => Uint8Array.of(v >>> 24, v >>> 16, v >>> 8, v);
 
 /** uncompressed zip, with the content of every file at a multiple of 64 bytes as usdz asks for */
-export const createZip = (files: { name: string; data: Uint8Array }[]): Uint8Array => {
+export const createZip = (files: { name: string; data: Uint8Array }[]): Uint8Array<ArrayBuffer> => {
   const local: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
@@ -70,7 +70,7 @@ export const createZip = (files: { name: string; data: Uint8Array }[]): Uint8Arr
 };
 
 /** uncompressed rgb png, only meant for small images */
-export const createPNG = (size: number, pixel: (x: number, y: number) => number[]): Uint8Array => {
+export const createPNG = (size: number, pixel: (x: number, y: number) => number[]): Uint8Array<ArrayBuffer> => {
   const raw = new Uint8Array(size * (size * 3 + 1));
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) raw.set(pixel(x, y), y * (size * 3 + 1) + 1 + x * 3);

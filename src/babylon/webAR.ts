@@ -1,6 +1,6 @@
-import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
-import type { Scene } from '@babylonjs/core/scene';
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.pure';
+import type { Scene } from '@babylonjs/core/scene.pure';
 import { WebXRHitTest } from '@babylonjs/core/XR/features/WebXRHitTest';
 import { WebXRExperienceHelper } from '@babylonjs/core/XR/webXRExperienceHelper';
 
@@ -97,10 +97,12 @@ export const startWebAR = async (
     const hitTest = helper.featuresManager.enableFeature(
       WebXRHitTest,
       'latest',
-      { autoCloneTransformation: true },
+      {},
       true,
       true
     ) as WebXRHitTest;
+    // otherwise all results of a frame share the position of the last one
+    hitTest.autoCloneTransformation = true;
     hitTest.onHitTestResultObservable.add((results) => {
       if (status.phase === 'placed') return;
       // floors and tables only: what points away from a surface has to point up

@@ -1,8 +1,8 @@
-import { Effect } from '@babylonjs/core/Materials/effect';
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { Scene } from '@babylonjs/core/scene';
+import { Effect } from '@babylonjs/core/Materials/effect.pure';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.pure';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.pure';
+import { Color3 } from '@babylonjs/core/Maths/math.color.pure';
+import { Scene } from '@babylonjs/core/scene.pure';
 import shaders from './shaders/shaders';
 
 export type MaterialId = 'plain' | keyof typeof shaders;
