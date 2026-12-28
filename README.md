@@ -21,10 +21,20 @@ yarn start      # http://localhost:8080
 ## In the app
 
 - **Left**: pick a shape, or open a G-code file to look at it.
-- **Right**: its settings, how it looks, and export as STL, OBJ or G-code.
+- **Right**: its settings, how it looks, and export as STL, GLB, USDZ or G-code.
 - **Bottom**: the readings, for the shapes that use them. Drag the handles to use only part of them.
 - **On a phone**: categories and shapes are at the top; settings, readings and export are in the
   drawer at the bottom.
+
+Exports contain the shader pattern as it is at that moment, pause it with **Animate** to choose one.
+
+**View in AR** shows up on devices that can do it, at real size:
+
+- Android (Chrome, with ARCore): WebXR, with the shaders running live.
+- iPhone and iPad (Safari): the shape is turned into a USDZ and opened in the AR viewer of Apple, so the
+  pattern stands still.
+
+WebXR only works over https (or on localhost).
 
 Check the printer settings (temperature, centre, bed height) before printing: the defaults are for
 one specific machine. All sizes are in mm and z is up.
@@ -43,6 +53,6 @@ Add an entry to `src/generators/index.ts`. The settings panel, view and exports 
 | `src/generators`         | all the shapes and their settings                      |
 | `src/shapeGen`           | from readings to paths, smoothing and rounding         |
 | `src/babylon/geometry`   | tubes, curves, growth, half-edge cells                 |
-| `src/babylon/production` | G-code reading and writing, STL and OBJ                |
-| `src/babylon/shaders`    | the shader patterns (`shaders.ts` is what the app uses) |
+| `src/babylon/production` | baking the shader pattern, STL, GLB, USDZ and G-code   |
+| `src/babylon/shaders`    | the shader patterns (`shaders.ts`), and the same in code for exports (`patterns.ts`): keep both in sync |
 | `src/Components`         | the interface                                          |

@@ -3,16 +3,24 @@ import * as React from 'react';
 import { DEFAULT_GCODE_SETTINGS, GcodeSettings } from '../babylon/production/gcode';
 import NumberField from './NumberField';
 
+export type MeshFormat = 'stl' | 'glb' | 'usdz';
+
+const FORMATS: { id: MeshFormat; use: string }[] = [
+  { id: 'stl', use: 'For 3D printing' },
+  { id: 'glb', use: 'For Blender and the web' },
+  { id: 'usdz', use: 'For iPhone and iPad' },
+];
+
 interface ExportPanelProps {
   /** id of the shape, another one closes the printer settings */
   shape: string;
-  /** shaders only move things on screen, exports do not have their pattern */
+  /** a shader is moving the shape */
   patterned: boolean;
   hasPaths: boolean;
   busy: boolean;
   /** shows the printer settings on the page itself instead of in a popover */
   inline?: boolean;
-  onExport: (kind: 'stl' | 'obj') => void;
+  onExport: (format: MeshFormat) => void;
   onExportGcode: (settings: GcodeSettings) => void;
 }
 
@@ -55,13 +63,16 @@ const ExportPanel: React.FC<ExportPanelProps> = ({
   const note = busy
     ? 'Ready to export once the shape is finished'
     : patterned
-    ? 'Exports do not include the shader pattern'
+    ? 'Exports have the pattern as it is right now'
     : undefined;
-  const meshButtons = (
-    <>
-      <Button disabled={busy} onClick={() => onExport('stl')}>STL</Button>
-      <Button disabled={busy} onClick={() => onExport('obj')}>OBJ</Button>
-    </>
+  const meshButtons = FORMATS.map(({ id, use }) => (
+    <Button key={id} title={use} disabled={busy} onClick={() => onExport(id)}>
+      {id.toUpperCase()}
+      {inline && <small>{use}</small>}
+    </Button>
+  ));
+  const warning = patterned && (
+    <p>The pattern moves the print lines too. Check in your slicer or viewer that they still support each other.</p>
   );
 
   if (inline)
@@ -72,7 +83,10 @@ const ExportPanel: React.FC<ExportPanelProps> = ({
         <div className='exports'>{meshButtons}</div>
         <h2>G-code</h2>
         {hasPaths ? (
-          <GcodeForm disabled={busy} onDownload={onExportGcode} />
+          <>
+            {warning}
+            <GcodeForm disabled={busy} onDownload={onExportGcode} />
+          </>
         ) : (
           <p>This shape is not made of lines, so there is nothing to print as G-code.</p>
         )}
@@ -82,7 +96,7 @@ const ExportPanel: React.FC<ExportPanelProps> = ({
   return (
     <footer className='export-bar'>
       <span>{note ?? 'Export'}</span>
-      <div className='exports with-gcode'>
+      <div className='exports'>
         {meshButtons}
         <Popover
           trigger='click'
@@ -91,15 +105,18 @@ const ExportPanel: React.FC<ExportPanelProps> = ({
           visible={printing}
           onVisibleChange={setPrinting}
           content={
-            <GcodeForm
-              onDownload={(settings) => {
-                setPrinting(false);
-                onExportGcode(settings);
-              }}
-            />
+            <div className='gcode-popover'>
+              {warning}
+              <GcodeForm
+                onDownload={(settings) => {
+                  setPrinting(false);
+                  onExportGcode(settings);
+                }}
+              />
+            </div>
           }
         >
-          <Button type='primary' disabled={busy || !hasPaths}>G-code</Button>
+          <Button type='primary' className='gcode-button' disabled={busy || !hasPaths}>G-code</Button>
         </Popover>
       </div>
     </footer>

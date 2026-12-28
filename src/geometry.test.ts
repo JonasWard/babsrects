@@ -10,7 +10,10 @@ import { ParallelTransportMesh } from './babylon/geometry/parallelTransportFrame
 import { offsetPolyline } from './babylon/geometry/postProcessing';
 import { HalfEdge, VolumetricCell } from './babylon/geometry/volumetricMesh';
 import { boundingBox, createGcode, DEFAULT_GCODE_SETTINGS, parseGcode } from './babylon/production/gcode';
-import { createOBJ, createSTL } from './babylon/production/meshExport';
+import { bake } from './babylon/production/bake';
+import { createGLB } from './babylon/production/glb';
+import { createSTL } from './babylon/production/stl';
+import { createUSDZ, directionToUV, uvToDirection } from './babylon/production/usdz';
 import { DATASETS } from './data';
 import { defaultValues, GENERATORS } from './generators';
 import { laplacianSmoothing, resample } from './shapeGen/dataHandling';
@@ -209,17 +212,70 @@ describe('exports', () => {
       [[15, 3, 1], [16, 3, 1]],
     ]);
   });
-  it('writes binary stl and obj', () => {
-    const meshes = paths.map((p) => triangles(new ParallelTransportMesh(p, 0.2, 6, undefined, 1, scene)));
-    const count = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
-    const stl = createSTL(meshes);
-    expect(stl.byteLength).toBe(84 + 50 * count);
-    expect(new DataView(stl).getUint32(80, true)).toBe(count);
+  const sources = (ps: Vector3[][]) =>
+    ps.map((p) => {
+      const mesh = new ParallelTransportMesh(p, 0.2, 6, undefined, 1, scene);
+      return {
+        ...triangles(mesh),
+        normals: mesh.getVerticesData(VertexBuffer.NormalKind),
+        directions: mesh.getVerticesData('directionA'),
+      };
+    });
 
-    const obj = createOBJ(meshes).join('');
-    const vertexCount = obj.match(/^v /gm).length;
-    const used = [...obj.matchAll(/^f (\d+) (\d+) (\d+)$/gm)].flatMap((m) => m.slice(1).map(Number));
-    expect(used).toHaveLength(count * 3);
-    expect(Math.max(...used)).toBe(vertexCount);
+  it('merges the shape when baking, and leaves a plain one as it is', () => {
+    const parts = sources(paths);
+    const mesh = bake(parts, 'plain', '#ff0000', 3);
+    const n = parts[0].positions.length;
+    expect(mesh.positions[n]).toBeCloseTo(parts[1].positions[0]);
+    expect(mesh.indices[parts[0].indices.length]).toBe(parts[1].indices[0] + n / 3);
+    expect(mesh.base[2]).toBeCloseTo(-0.2, 1);
+  });
+  it.each(['b', 'c', 'd'] as const)('moves the points along the direction of the shader for %s', (id) => {
+    const parts = sources([line([20, 3, 0], 8)]);
+    const [a, b] = [bake(parts, id, '', 1), bake(parts, id, '', 2)];
+    const [{ positions: p, directions: d }] = parts;
+    let furthest = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      const moved = Vector3.FromArray(a.positions, i).subtract(Vector3.FromArray(p, i));
+      expect(moved.cross(Vector3.FromArray(d, i)).length()).toBeLessThan(1e-3);
+      furthest = Math.max(furthest, moved.length());
+    }
+    expect(furthest).toBeGreaterThan(0.1);
+    expect(b.positions).not.toEqual(a.positions);
+    for (let i = 0; i < a.normals.length; i += 3) expect(Vector3.FromArray(a.normals, i).length()).toBeCloseTo(1);
+  });
+  it('writes binary stl', () => {
+    const mesh = bake(sources(paths), 'plain', '#ffffff', 0);
+    const stl = createSTL(mesh);
+    expect(stl.byteLength).toBe(84 + (50 * mesh.indices.length) / 3);
+    expect(new DataView(stl).getUint32(80, true)).toBe(mesh.indices.length / 3);
+  });
+  it.each(['plain', 'b'] as const)('writes glb for %s', (id) => {
+    const glb = createGLB(bake(sources(paths), id, '#ff0000', 0), 'test');
+    const view = new DataView(glb);
+    expect(view.getUint32(8, true)).toBe(glb.byteLength);
+    const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, view.getUint32(12, true))));
+    expect('COLOR_0' in json.meshes[0].primitives[0].attributes).toBe(id !== 'plain');
+  });
+  it('puts the files in a usdz at multiples of 64 bytes', () => {
+    const data = createUSDZ(bake(sources(paths), 'b', '', 0));
+    const view = new DataView(data.buffer);
+    let offset = 0;
+    const names: string[] = [];
+    while (view.getUint32(offset, true) === 0x04034b50) {
+      const nameLength = view.getUint16(offset + 26, true);
+      names.push(new TextDecoder().decode(data.subarray(offset + 30, offset + 30 + nameLength)));
+      const start = offset + 30 + nameLength + view.getUint16(offset + 28, true);
+      expect(start % 64).toBe(0);
+      offset = start + view.getUint32(offset + 18, true);
+    }
+    expect(names).toEqual(['shape.usda', 'directions.png']);
+  });
+  it('finds every direction back in the colour image', () => {
+    for (let i = 0; i < 200; i++) {
+      const v = new Vector3(Math.sin(i), Math.cos(i * 1.7), Math.sin(i * 0.37 + 1)).normalize();
+      const back = Vector3.FromArray(uvToDirection(...directionToUV(v.x, v.y, v.z)));
+      expect(Vector3.Distance(v, back)).toBeLessThan(1e-6);
+    }
   });
 });
