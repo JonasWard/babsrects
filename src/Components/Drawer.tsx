@@ -15,7 +15,10 @@ const Drawer: React.FC<DrawerProps> = ({ tabs, onResized }) => {
   const beside = useMedia(SIDEWAYS);
   const [opened, setOpen] = React.useState(false);
   const open = opened || beside;
-  const [active, setActive] = React.useState(tabs[0].id);
+  const [chosen, setActive] = React.useState(tabs[0].id);
+  // not every shape has all the tabs
+  const current = tabs.find((t) => t.id === chosen) ?? tabs[0];
+  const active = current.id;
   const stopTracking = React.useRef(() => {});
   React.useEffect(() => () => stopTracking.current(), []);
   const swiped = React.useRef(false);
@@ -89,7 +92,7 @@ const Drawer: React.FC<DrawerProps> = ({ tabs, onResized }) => {
       </div>
       {open && (
         <div className='drawer-content' key={active}>
-          {tabs.find((t) => t.id === active).content}
+          {current.content}
         </div>
       )}
     </section>

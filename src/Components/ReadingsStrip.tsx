@@ -117,8 +117,6 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
         <span className='note'>
           {hover !== undefined
             ? `Reading ${hover + 1} of ${count}`
-            : used.length === 0
-            ? 'This shape does not use the readings'
             : `Using ${range[0] + 1}–${range[1] + 1} of ${count}`}
         </span>
         <Button type='link' size='small' onClick={() => setTable(true)}>
@@ -143,7 +141,6 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
         min={0}
         max={count - 1}
         value={range}
-        disabled={used.length === 0}
         tooltipVisible={false}
         {...handleLabel(['First reading', 'Last reading'])}
         // a shape needs at least a handful of readings

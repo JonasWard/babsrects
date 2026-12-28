@@ -217,7 +217,7 @@ const Workspace: React.FC = () => {
     />
   );
 
-  const readingsStrip = (
+  const readingsStrip = usesReadings && (
     <ReadingsStrip
       datasetId={datasetId}
       onDataset={(id) => {
@@ -303,7 +303,7 @@ const Workspace: React.FC = () => {
           onResized={() => controller.current?.fit()}
           tabs={[
             { id: 'settings', label: 'Settings', content: settings },
-            { id: 'readings', label: 'Readings', content: readingsStrip },
+            ...(readingsStrip ? [{ id: 'readings', label: 'Readings', content: readingsStrip }] : []),
             {
               id: 'export',
               label: 'Export',
@@ -318,7 +318,7 @@ const Workspace: React.FC = () => {
         />
       ) : (
         <>
-          <div className='panel readings-area'>{readingsStrip}</div>
+          {readingsStrip && <div className='panel readings-area'>{readingsStrip}</div>}
           <aside className='panel side' aria-label='Settings'>
             <Logo />
             <div className='side-scroll'>{settings}</div>

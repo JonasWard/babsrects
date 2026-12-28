@@ -22,7 +22,7 @@ yarn start      # http://localhost:8080
 
 - **Left**: pick a shape, or open a G-code file to look at it.
 - **Right**: its settings, how it looks, and export as STL, OBJ or G-code.
-- **Bottom**: the readings. Drag the handles to use only part of them.
+- **Bottom**: the readings, for the shapes that use them. Drag the handles to use only part of them.
 - **On a phone**: categories and shapes are at the top; settings, readings and export are in the
   drawer at the bottom.
 
