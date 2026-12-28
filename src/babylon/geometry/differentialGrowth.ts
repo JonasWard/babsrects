@@ -1,6 +1,5 @@
 import { Vector2 } from '@babylonjs/core/Maths/math.vector.pure';
 
-type HashDict = { [cellID: string]: Vector2[] };
 export type GrowthEdge = [Vector2, Vector2]
 
 type GrowthInput = {
@@ -13,9 +12,13 @@ type GrowthInput = {
   smoothingValue?: number;
   randomInsertionRate?: number;
   random?: () => number;
+  /** no point gets further from the origin than this */
+  maxRadius?: number;
 };
 
-const RANGE_OFFSET = 1000;
+/** keeps the numbers of the cells positive */
+const CELL_OFFSET = 1000;
+const CELL_ROW = 65536;
 
 const distance = (v1: Vector2, v2: Vector2): number => {
   return v2.subtract(v1).length();
@@ -42,56 +45,40 @@ const interpolations = (
   return pts;
 };
 
-const coordinateGrounding = (v: Vector2, gridFraction: number): string => {
-  return (
-    (RANGE_OFFSET + v.x * gridFraction).toFixed() +
-    '-' +
-    (RANGE_OFFSET + v.y * gridFraction).toFixed()
-  );
-};
+const EMPTY: number[] = [];
 
-const hashDistance = (vs: Vector2[], gridSpacing: number): HashDict => {
-  const vectorMap: HashDict = {};
+/** the points in square cells, so only the ones close by have to be looked at */
+class Grid {
+  /** x and y of all the points in a cell after each other */
+  private cells = new Map<number, number[]>();
+  private fraction: number;
 
-  const gridFraction = 1 / gridSpacing;
-
-  vs.forEach((v) => {
-    const key = coordinateGrounding(v, gridFraction);
-    if (!vectorMap[key]) {
-      vectorMap[key] = [];
-    }
-    vectorMap[key].push(v);
-  });
-
-  return vectorMap;
-};
-
-const _getNeighbourhoodOffsets = (gridSpacing: number): Vector2[] => {
-  const offsets: Vector2[] = [];
-  for (let i = -1; i <= 1; i++) {
-    for (let j = -1; j <= 1; j++) {
-      offsets.push(new Vector2(i * gridSpacing, j * gridSpacing));
-    }
+  constructor(vs: Vector2[], private size: number) {
+    this.fraction = 1 / size;
+    vs.forEach(({ x, y }) => {
+      const key = this.cell(x) * CELL_ROW + this.cell(y);
+      const cell = this.cells.get(key);
+      if (cell) cell.push(x, y);
+      else this.cells.set(key, [x, y]);
+    });
   }
 
-  return offsets;
-};
+  private cell = (c: number) => Math.round(CELL_OFFSET + c * this.fraction);
 
-const getNeighbours = (
-  vectorMap: HashDict,
-  v: Vector2,
-  gridSpacing: number
-): Vector2[] => {
-  const vectors: Vector2[] = [];
-  const gridFraction = 1 / gridSpacing;
+  /** the cell of the point and the eight around it */
+  around(x: number, y: number): number[][] {
+    const cells: number[][] = [];
+    for (let i = -1; i <= 1; i++) {
+      const row = this.cell(x + i * this.size) * CELL_ROW;
+      for (let j = -1; j <= 1; j++) cells.push(this.cells.get(row + this.cell(y + j * this.size)) ?? EMPTY);
+    }
+    return cells;
+  }
 
-  _getNeighbourhoodOffsets(gridSpacing).forEach((offset) => {
-    const key = coordinateGrounding(v.add(offset), gridFraction);
-    if (vectorMap[key]) vectors.push(...vectorMap[key]);
-  });
-
-  return vectors;
-};
+  countAround(x: number, y: number): number {
+    return this.around(x, y).reduce((sum, cell) => sum + cell.length, 0) / 2;
+  }
+}
 
 /**
  * Differential growth of a closed curve: points push each other away, neighbours on the curve hold
@@ -110,14 +97,15 @@ export class Growth {
   smoothingValue: number;
   randomInsertionRate: number;
   random: () => number;
+  maxRadius: number;
 
   /** no new points where there are more neighbours than this */
   static repulsionMaximumThreshold = 45;
   /** always new points where there are fewer neighbours than this */
   static repulsionMinimumThreshold = 20;
 
-  hashDict: HashDict = {};
-  hashDictBoundary: HashDict = {};
+  private grid: Grid;
+  private boundaryGrid: Grid;
 
   iteration = 0;
   splitCount = 0;
@@ -143,11 +131,11 @@ export class Growth {
     this.smoothingValue = input.smoothingValue ?? Growth.DEFAULT.smoothingValue;
     this.randomInsertionRate = input.randomInsertionRate ?? Growth.DEFAULT.randomInsertionRate;
     this.random = input.random ?? Math.random;
+    this.maxRadius = input.maxRadius ?? Infinity;
   }
 
   private neighbourCount = (v: Vector2) =>
-    getNeighbours(this.hashDict, v, this.repulsionRadius).length +
-    getNeighbours(this.hashDictBoundary, v, this.repulsionRadius).length;
+    this.grid.countAround(v.x, v.y) + this.boundaryGrid.countAround(v.x, v.y);
 
   /** points connected by an edge */
   private connections = (): Map<Vector2, Vector2[]> => {
@@ -207,22 +195,27 @@ export class Growth {
   };
 
   private repulsion = () => {
+    const radius = this.repulsionRadius;
     this.move((v) => {
       const total = new Vector2(0, 0);
-      const push = (others: Vector2[], strength: number) =>
-        others.forEach((other) => {
-          const dx = v.x - other.x;
-          const dy = v.y - other.y;
-          const d = Math.sqrt(dx * dx + dy * dy);
-          if (d < 1e-9 || d >= this.repulsionRadius) return;
-          const scale = (strength * (1 - d / this.repulsionRadius) ** 2) / d;
-          total.x += dx * scale;
-          total.y += dy * scale;
+      const push = (grid: Grid, strength: number) =>
+        grid.around(v.x, v.y).forEach((cell) => {
+          for (let i = 0; i < cell.length; i += 2) {
+            const dx = v.x - cell[i];
+            const dy = v.y - cell[i + 1];
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d < 1e-9 || d >= radius) continue;
+            const scale = (strength * (1 - d / radius) ** 2) / d;
+            total.x += dx * scale;
+            total.y += dy * scale;
+          }
         });
 
-      push(getNeighbours(this.hashDict, v, this.repulsionRadius), this.repulsionStrength);
-      push(getNeighbours(this.hashDictBoundary, v, this.repulsionRadius), this.repulsionStrength * 10);
-      return total;
+      push(this.grid, this.repulsionStrength);
+      push(this.boundaryGrid, this.repulsionStrength * 10);
+      // further would throw points over their neighbours
+      const length = total.length();
+      return length > radius / 2 ? total.scaleInPlace(radius / 2 / length) : total;
     });
   };
 
@@ -239,15 +232,22 @@ export class Growth {
     );
   };
 
+  private stayInside = () =>
+    this.vs.forEach((v) => {
+      const r = v.length();
+      if (r > this.maxRadius) v.scaleInPlace(this.maxRadius / r);
+    });
+
   public grow = (boundary: Vector2[] = []) => {
     this.split();
     this.attraction();
 
-    this.hashDict = hashDistance(this.vs, this.repulsionRadius);
-    this.hashDictBoundary = hashDistance(boundary, this.repulsionRadius);
+    this.grid = new Grid(this.vs, this.repulsionRadius);
+    this.boundaryGrid = new Grid(boundary, this.repulsionRadius);
     this.repulsion();
     this.randomInsert();
     this.smoothing();
+    this.stayInside();
 
     this.iteration += 1;
   };

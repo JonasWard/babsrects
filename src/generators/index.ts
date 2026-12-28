@@ -136,6 +136,11 @@ const column: Generator = {
   }),
 };
 
+/** the line stops growing at this number of points, the layers continue */
+const MAX_LINE_POINTS = 12000;
+/** and the shape is finished at this number, as phones run out of memory with much more */
+const MAX_POINTS = 450000;
+
 const growth: Generator = {
   id: 'growth',
   name: 'Differential growth',
@@ -144,16 +149,16 @@ const growth: Generator = {
   channels: ['light'],
   tubeRadius: 1.2,
   params: [
-    layers(60, 150),
+    number('layers', 'Layers', 60, 2, 400, 1, undefined, 'A very detailed shape stops earlier, at 450,000 points'),
     layerHeight(2.5),
-    number('steps', 'Steps per layer', 4, 1, 20),
-    number('radius', 'Start radius', 40, 10, 100, 1, 'mm'),
-    number('boundary', 'Boundary radius', 110, 20, 200, 1, 'mm'),
-    number('spacing', 'Spacing', 14, 6, 40, 1, 'mm', 'Points closer than this push each other away'),
-    number('repulsion', 'Repulsion', 0.75, 0.1, 2, 0.05),
-    number('smoothing', 'Stiffness', 0.5, 0.05, 0.95, 0.05),
-    number('insertion', 'Random growth', 0.01, 0, 0.1, 0.005),
-    number('relief', 'Relief', 0, 0, 5, 0.1, 'mm'),
+    number('steps', 'Steps per layer', 4, 1, 60),
+    number('radius', 'Start radius', 40, 5, 300, 1, 'mm'),
+    number('boundary', 'Boundary radius', 110, 20, 500, 1, 'mm'),
+    number('spacing', 'Spacing', 14, 4, 100, 1, 'mm', 'Points closer than this push each other away. The line can cross itself when it is very small'),
+    number('repulsion', 'Repulsion', 0.75, 0.05, 3, 0.05, undefined, 'How hard points push. The line can cross itself above 2'),
+    number('smoothing', 'Stiffness', 0.5, 0, 1, 0.05, undefined, 'How straight the line tries to be. It can cross itself at 0'),
+    number('insertion', 'Random growth', 0.01, 0, 0.5, 0.005),
+    number('relief', 'Relief', 0, 0, 20, 0.1, 'mm', 'Pushes the line outwards in waves. Folds can touch above 5 mm'),
     seed,
   ],
   *grow(p, readings) {
@@ -170,17 +175,20 @@ const growth: Generator = {
       smoothingValue: p.smoothing,
       randomInsertionRate: p.insertion,
       random: seededRandom(p.seed),
+      maxRadius: p.boundary,
     });
     const boundary = ring(p.boundary, p.spacing / 5);
     const relief = lightGyroidRelief(p.relief, resample(readings.light, p.layers));
 
-    for (let layer = 0; layer < p.layers; layer++) {
+    let points = 0;
+    for (let layer = 0; layer < p.layers && points < MAX_POINTS; layer++) {
+      points += curve.vs.length;
       const h = layer * p.layerHeight;
       const polygon = p.relief > 0 ? offsetPolyline(curve.polygon(), h, layer, relief) : curve.polygon();
       yield [...polygon, polygon[0]].map((v) => new Vector3(v.x, v.y, h));
 
       for (let i = 0; i < p.steps && layer < p.layers - 1; i++) {
-        if (curve.vs.length < 6000) curve.grow(boundary);
+        if (curve.vs.length < MAX_LINE_POINTS) curve.grow(boundary);
         yield undefined;
       }
     }

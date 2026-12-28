@@ -54,7 +54,7 @@ const isWatertight = ({ positions: p, indices }: ReturnType<typeof triangles>) =
 const run = (id: string, params = {}) => {
   const generator = GENERATORS.find((g) => g.id === id);
   const values = { ...defaultValues(generator), ...params };
-  if (generator.grow) return { paths: [...generator.grow(values, readings)].filter(Boolean) as Vector3[][] };
+  if (generator.grow) return { paths: [...generator.grow(values, readings)].filter(Array.isArray) as Vector3[][] };
   return generator.build(values, readings);
 };
 
@@ -187,6 +187,30 @@ describe('generators', () => {
     expect(last.length).toBeGreaterThan(paths[0].length * 2);
     expect(Math.max(...last.map((v) => Math.hypot(v.x, v.y)))).toBeLessThan(110);
     expect(crossings).toBe(0);
+  });
+});
+
+describe('growth settings', () => {
+  const growth = GENERATORS.find((g) => g.id === 'growth');
+  const ends = growth.params.flatMap((p) => (p.kind === 'number' && p.id !== 'layers' ? [[p.id, p.min], [p.id, p.max]] : [])) as [string, number][];
+
+  it('still gives the same shape for the same settings', () => {
+    const { paths } = run('growth');
+    const last = paths[paths.length - 1];
+    expect(paths.flat()).toHaveLength(27388);
+    expect(last[100].x).toBeCloseTo(29.1495);
+    expect(last[100].y).toBeCloseTo(34.1906);
+  });
+  it.each([
+    ...ends.map(([id, v]) => ({ layers: 10, [id]: v })),
+    { layers: 10, spacing: 100, boundary: 20 },
+    { layers: 10, spacing: 4, repulsion: 3, insertion: 0.5, smoothing: 0 },
+  ])('stays inside of the boundary with %o', (settings) => {
+    const values = { ...defaultValues(growth), ...settings };
+    // folds that touch can be pushed out twice as far in a corner
+    const limit = +values.boundary + 4 * +values.relief + 1e-6;
+    const points = run('growth', settings).paths.flat();
+    expect(points.every((v) => Math.hypot(v.x, v.y) <= limit)).toBe(true);
   });
 });
 
