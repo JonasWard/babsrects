@@ -7,9 +7,15 @@ import { createOBJ, createSTL, download } from '../babylon/production/meshExport
 import { SceneController, Stats, View } from '../babylon/SceneController';
 import { DATASETS, readingCount, sliceReadings } from '../data';
 import { defaultValues, Generator, GENERATORS, ParamValues } from '../generators';
+import Drawer from './Drawer';
+import ExportPanel from './ExportPanel';
+import Logo from './Logo';
+import OpenGcode from './OpenGcode';
 import ReadingsStrip from './ReadingsStrip';
-import SettingsPanel, { COLORS, Look } from './SettingsPanel';
 import ShapeList from './ShapeList';
+import ShapeSettings, { COLORS, Look } from './ShapeSettings';
+import ShapeTabs from './ShapeTabs';
+import { MOBILE, useMedia } from './useMedia';
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'perspective', label: 'Perspective' },
@@ -25,6 +31,7 @@ const datasetReadings = (id: string) => DATASETS.find((d) => d.id === id).readin
 const int = (v: number) => Math.round(v).toLocaleString('en');
 
 const Workspace: React.FC = () => {
+  const mobile = useMedia(MOBILE);
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const controller = React.useRef<SceneController>();
   /** shape the camera was last pointed at, changing a parameter should not move it */
@@ -190,9 +197,59 @@ const Workspace: React.FC = () => {
   const exportGcode = (settings: GcodeSettings) =>
     download([createGcode(controller.current.paths, settings)], `${fileName}.gcode`);
 
+  const animated = MATERIALS.find((m) => m.id === look.material).animated;
+  const hasPaths = stats ? stats.length > 0 : true;
+
+  const settings = (
+    <ShapeSettings
+      generator={generator}
+      values={values}
+      onChange={(id, value) => setParams((p) => ({ ...p, [selected]: { ...p[selected], [id]: value } }))}
+      onReset={() => setParams((p) => ({ ...p, [selected]: {} }))}
+      look={look}
+      onLook={({ color: newColor, ...rest }) => {
+        if (newColor) setColor(newColor);
+        else setLooks((l) => ({ ...l, [selected]: { ...l[selected], ...rest } }));
+      }}
+      playing={playing}
+      onPlaying={setPlaying}
+      hasPaths={hasPaths}
+    />
+  );
+
+  const readingsStrip = (
+    <ReadingsStrip
+      datasetId={datasetId}
+      onDataset={(id) => {
+        setDatasetId(id);
+        setRange([0, readingCount(datasetReadings(id)) - 1]);
+      }}
+      range={range}
+      onRange={setRange}
+      used={generator.channels}
+    />
+  );
+
+  const exportPanel = (
+    <ExportPanel
+      shape={selected}
+      patterned={animated}
+      hasPaths={hasPaths}
+      busy={progress !== undefined || !stats}
+      inline={mobile}
+      onExport={exportMesh}
+      onExportGcode={exportGcode}
+    />
+  );
+
+  // the 3D view stays in the same place in both layouts, so it survives rotating a phone
   return (
-    <div className='workspace'>
-      <ShapeList generators={generators} selected={selected} onSelect={setSelected} onOpenGcode={openGcode} />
+    <div className={mobile ? 'workspace mobile' : 'workspace'}>
+      {mobile ? (
+        <ShapeTabs generators={generators} selected={selected} onSelect={setSelected} />
+      ) : (
+        <ShapeList generators={generators} selected={selected} onSelect={setSelected} onOpenGcode={openGcode} />
+      )}
 
       <main>
         <canvas ref={canvas} aria-label={`3D view of ${generator.name}`} />
@@ -241,34 +298,34 @@ const Workspace: React.FC = () => {
         )}
       </main>
 
-      <ReadingsStrip
-        datasetId={datasetId}
-        onDataset={(id) => {
-          setDatasetId(id);
-          setRange([0, readingCount(datasetReadings(id)) - 1]);
-        }}
-        range={range}
-        onRange={setRange}
-        used={generator.channels}
-      />
-
-      <SettingsPanel
-        generator={generator}
-        values={values}
-        onChange={(id, value) => setParams((p) => ({ ...p, [selected]: { ...p[selected], [id]: value } }))}
-        onReset={() => setParams((p) => ({ ...p, [selected]: {} }))}
-        look={look}
-        onLook={({ color: newColor, ...rest }) => {
-          if (newColor) setColor(newColor);
-          else setLooks((l) => ({ ...l, [selected]: { ...l[selected], ...rest } }));
-        }}
-        playing={playing}
-        onPlaying={setPlaying}
-        hasPaths={stats ? stats.length > 0 : true}
-        busy={progress !== undefined || !stats}
-        onExport={exportMesh}
-        onExportGcode={exportGcode}
-      />
+      {mobile ? (
+        <Drawer
+          onResized={() => controller.current?.fit()}
+          tabs={[
+            { id: 'settings', label: 'Settings', content: settings },
+            { id: 'readings', label: 'Readings', content: readingsStrip },
+            {
+              id: 'export',
+              label: 'Export',
+              content: (
+                <>
+                  {exportPanel}
+                  <OpenGcode onOpen={openGcode} />
+                </>
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <>
+          <div className='panel readings-area'>{readingsStrip}</div>
+          <aside className='panel side' aria-label='Settings'>
+            <Logo />
+            <div className='side-scroll'>{settings}</div>
+            {exportPanel}
+          </aside>
+        </>
+      )}
     </div>
   );
 };

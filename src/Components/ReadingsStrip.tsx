@@ -73,7 +73,9 @@ const Chart: React.FC<{
 
 const ReadingsTable: React.FC<{ readings: Readings }> = ({ readings }) => (
   <Table
+    className='readings-table'
     size='small'
+    scroll={{ x: true }}
     rowKey='index'
     pagination={{ pageSize: 10, showSizeChanger: false }}
     dataSource={readings.light.map((_, i) => ({
@@ -99,7 +101,7 @@ const ReadingsStrip: React.FC<ReadingsStripProps> = ({ datasetId, onDataset, ran
   const count = readingCount(readings);
 
   return (
-    <section className='panel readings' aria-label='Readings'>
+    <section className='readings' aria-label='Readings'>
       <header>
         <h2>Readings</h2>
         <Select

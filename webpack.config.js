@@ -14,6 +14,7 @@ module.exports = (env, argv) => ({
   module: {
     rules: [
       { test: /\.tsx?$/, use: 'ts-loader', exclude: /node_modules/ },
+      { test: /\.svg$/i, type: 'asset/resource', generator: { filename: 'img/[name].[contenthash:8][ext]' } },
       { test: /\.css$/i, use: ['style-loader', 'css-loader'] },
     ],
   },
