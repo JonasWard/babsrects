@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { sdGyroid } from './babylon/geometry/distanceFunctions';
 import { createHelicalCurve } from './babylon/geometry/directedCurve';
 import { ParallelTransportMesh } from './babylon/geometry/parallelTransportFrames';
+import { MeshGrowth } from './babylon/geometry/meshGrowth';
 import { offsetPolyline } from './babylon/geometry/postProcessing';
+import { loopsAt, sliceMesh } from './babylon/geometry/slicing';
 import { HalfEdge, VolumetricCell } from './babylon/geometry/volumetricMesh';
 import { boundingBox, createGcode, DEFAULT_GCODE_SETTINGS, parseGcode } from './babylon/production/gcode';
 import { bake } from './babylon/production/bake';
@@ -16,6 +18,7 @@ import { createSTL } from './babylon/production/stl';
 import { createUSDZ, directionToUV, uvToDirection } from './babylon/production/usdz';
 import { DATASETS } from './data';
 import { defaultValues, GENERATORS } from './generators';
+import { seededRandom } from './generators/random';
 import { laplacianSmoothing, resample } from './shapeGen/dataHandling';
 import { catmullPolylineN, tweeningZ } from './shapeGen/postProcessing';
 
@@ -54,7 +57,7 @@ const isWatertight = ({ positions: p, indices }: ReturnType<typeof triangles>) =
 const run = (id: string, params = {}) => {
   const generator = GENERATORS.find((g) => g.id === id);
   const values = { ...defaultValues(generator), ...params };
-  if (generator.grow) return { paths: [...generator.grow(values, readings)].filter(Boolean) as Vector3[][] };
+  if (generator.grow) return { paths: [...generator.grow(values, readings)].filter(Array.isArray) as Vector3[][] };
   return generator.build(values, readings);
 };
 
@@ -187,6 +190,100 @@ describe('generators', () => {
     expect(last.length).toBeGreaterThan(paths[0].length * 2);
     expect(Math.max(...last.map((v) => Math.hypot(v.x, v.y)))).toBeLessThan(110);
     expect(crossings).toBe(0);
+  });
+});
+
+describe('growth settings', () => {
+  const growth = GENERATORS.find((g) => g.id === 'growth');
+  const ends = growth.params.flatMap((p) => (p.kind === 'number' && p.id !== 'layers' ? [[p.id, p.min], [p.id, p.max]] : [])) as [string, number][];
+
+  it('still gives the same shape for the same settings', () => {
+    const { paths } = run('growth');
+    const last = paths[paths.length - 1];
+    expect(paths.flat()).toHaveLength(27388);
+    expect(last[100].x).toBeCloseTo(29.1495);
+    expect(last[100].y).toBeCloseTo(34.1906);
+  });
+  it.each([
+    ...ends.map(([id, v]) => ({ layers: 10, [id]: v })),
+    { layers: 10, spacing: 100, boundary: 20 },
+    { layers: 10, spacing: 4, repulsion: 3, insertion: 0.5, smoothing: 0 },
+  ])('stays inside of the boundary with %o', (settings) => {
+    const values = { ...defaultValues(growth), ...settings };
+    // folds that touch can be pushed out twice as far in a corner
+    const limit = +values.boundary + 4 * +values.relief + 1e-6;
+    const points = run('growth', settings).paths.flat();
+    expect(points.every((v) => Math.hypot(v.x, v.y) <= limit)).toBe(true);
+  });
+});
+
+describe('growing surfaces', () => {
+  const input = { radius: 20, boundary: 45, edgeLength: 5, rate: 0.03, repulsion: 0.6, stiffness: 0.6 };
+  const grown = (seed: number) => {
+    const surface = new MeshGrowth({ ...input, random: seededRandom(seed) });
+    for (let i = 0; i < 60; i++) surface.grow();
+    surface.smooth(5);
+    return surface;
+  };
+  const surface = grown(1);
+
+  it('stays closed, above the bed and inside of the boundary', () => {
+    const { positions: p, indices: f, twins, pointCount } = surface;
+    expect(pointCount).toBeGreaterThan(1500);
+    f.forEach((a, h) => {
+      const twin = twins[h];
+      expect(twins[twin]).toBe(h);
+      expect(f[twin % 3 === 2 ? twin - 2 : twin + 1]).toBe(a);
+    });
+    // points - edges + faces is 2 for everything without holes through it
+    expect(pointCount - f.length / 2 + f.length / 3).toBe(2);
+    for (let i = 0; i < p.length; i += 3) {
+      expect(p[i + 2]).toBeGreaterThanOrEqual(0);
+      expect(Math.hypot(p[i], p[i + 1], p[i + 2] - 45 * 0.92)).toBeLessThan(45.001);
+    }
+  });
+  it('gives the same shape for the same seed', () => {
+    expect(grown(1).positions).toEqual(surface.positions);
+    expect(grown(2).positions).not.toEqual(surface.positions);
+  });
+  it('is cut into closed loops, from the bottom up', () => {
+    const layers = [...sliceMesh(surface.positions, surface.indices, 2)];
+    const loops = layers.flat();
+    expect(loops.length).toBeGreaterThan(layers.length);
+    loops.forEach((loop) => expect(loop[0].equals(loop[loop.length - 1])).toBe(true));
+    layers.forEach((paths, i) => paths.forEach((path) => expect(path.every((v) => v.z === (i + 0.5) * 2)).toBe(true)));
+  });
+  it('cuts a cube into squares, also exactly through its points', () => {
+    const corners = [0, 10].flatMap((z) => [[0, 0, z], [10, 0, z], [10, 10, z], [0, 10, z]]).flat();
+    const sides = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7]].concat(
+      [0, 1, 2, 3].flatMap((i) => [[i, (i + 1) % 4, ((i + 1) % 4) + 4], [i, ((i + 1) % 4) + 4, i + 4]])
+    );
+    [3, 10].forEach((h) => {
+      const loops = loopsAt(corners, sides, h);
+      expect(loops).toHaveLength(1);
+      const { min, max } = boundingBox(loops[0]);
+      expect(max.subtract(min).asArray()).toEqual([10, 10, 0]);
+    });
+    expect([...sliceMesh(corners, sides.flat(), 2)]).toHaveLength(5);
+  });
+  it('hardly touches itself in the default blob', () => {
+    const loops = run('blob').paths;
+    const layers = new Map<number, [Vector3, Vector3][]>();
+    loops.forEach((loop) =>
+      loop.slice(1).forEach((v, i) => layers.set(v.z, [...(layers.get(v.z) ?? []), [loop[i], v]]))
+    );
+    const side = (p: Vector3, q: Vector3, r: Vector3) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    let crossings = 0;
+    layers.forEach((pieces) =>
+      pieces.forEach(([a, b], i) => {
+        for (let j = i + 1; j < pieces.length; j++) {
+          const [c, d] = pieces[j];
+          if (a.equals(c) || a.equals(d) || b.equals(c) || b.equals(d)) continue;
+          if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) crossings++;
+        }
+      })
+    );
+    expect(crossings).toBeLessThan(loops.flat().length / 1000);
   });
 });
 

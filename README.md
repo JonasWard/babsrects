@@ -44,7 +44,9 @@ one specific machine. All sizes are in mm and z is up.
 Add an entry to `src/generators/index.ts`. The settings panel, view and exports follow from it:
 
 - `build` returns `paths` (tubes, printable) or `meshes`.
-- `grow` is a generator function for slow shapes; every path it yields is shown right away.
+- `grow` is a generator function for slow shapes; every path it yields is shown right away. It can also
+  yield `{ preview }`, a surface to look at until the first path is there: see `blob`, which grows a mesh
+  and slices it when it is done.
 
 ## Where things are
 
@@ -52,7 +54,7 @@ Add an entry to `src/generators/index.ts`. The settings panel, view and exports 
 | ------------------------ | ------------------------------------------------------ |
 | `src/generators`         | all the shapes and their settings                      |
 | `src/shapeGen`           | from readings to paths, smoothing and rounding         |
-| `src/babylon/geometry`   | tubes, curves, growth, half-edge cells                 |
+| `src/babylon/geometry`   | tubes, curves, growth of lines and surfaces, slicing, half-edge cells |
 | `src/babylon/production` | baking the shader pattern, STL, GLB, USDZ and G-code   |
 | `src/babylon/shaders`    | the shader patterns (`shaders.ts`), and the same in code for exports (`patterns.ts`): keep both in sync |
 | `src/Components`         | the interface                                          |

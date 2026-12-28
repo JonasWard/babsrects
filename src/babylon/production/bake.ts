@@ -24,7 +24,8 @@ export interface BakedMesh {
   base: [number, number, number];
 }
 
-const smoothNormals = (p: Float32Array, indices: Uint32Array) => {
+/** normals of the points, longer where more triangles meet */
+export const smoothNormals = (p: ArrayLike<number>, indices: ArrayLike<number>) => {
   const n = new Float32Array(p.length);
   for (let i = 0; i < indices.length; i += 3) {
     const [a, b, c] = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
@@ -40,7 +41,7 @@ const smoothNormals = (p: Float32Array, indices: Uint32Array) => {
   return n;
 };
 
-const normalize = (n: Float32Array) => {
+export const normalize = (n: Float32Array) => {
   for (let i = 0; i < n.length; i += 3) {
     const length = Math.hypot(n[i], n[i + 1], n[i + 2]);
     if (length > 1e-12) {
