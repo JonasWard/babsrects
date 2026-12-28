@@ -1,15 +1,13 @@
-import { ConfigProvider } from 'antd';
-import 'antd/dist/antd.variable.min.css';
+import { TooltipProvider } from '@/Components/ui/tooltip';
 import * as React from 'react';
-import * as ReactDOM from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import './App.css';
 import Workspace from './Components/Workspace';
 
-ConfigProvider.config({ theme: { primaryColor: '#c4512d' } });
-
-ReactDOM.render(
+createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <Workspace />
-  </React.StrictMode>,
-  document.getElementById('root')
+    <TooltipProvider>
+      <Workspace />
+    </TooltipProvider>
+  </React.StrictMode>
 );

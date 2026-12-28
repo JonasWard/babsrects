@@ -8,17 +8,17 @@ module.exports = (env, argv) => ({
     filename: 'js/[name].[contenthash:8].js',
     clean: true,
   },
-  resolve: { extensions: ['.tsx', '.ts', '.js'] },
+  resolve: { extensions: ['.tsx', '.ts', '.js'], alias: { '@': path.resolve(__dirname, 'src') } },
   devtool: argv.mode === 'production' ? false : 'eval-source-map',
   devServer: { port: 8080, hot: true },
   module: {
     rules: [
       { test: /\.tsx?$/, use: 'ts-loader', exclude: /node_modules/ },
-      { test: /\.css$/i, use: ['style-loader', 'css-loader'] },
+      { test: /\.css$/i, use: ['style-loader', 'css-loader', '@tailwindcss/webpack'] },
     ],
   },
   plugins: [new HtmlWebpackPlugin({ template: path.resolve(__dirname, 'public/index.html') })],
-  // antd and Babylon are large by nature; the default 244 kB hint is only noise here
+  // Babylon is large by nature; the default 244 kB hint is only noise here
   performance: { hints: false },
   mode: argv.mode || 'development',
 });

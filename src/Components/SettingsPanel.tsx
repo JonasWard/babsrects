@@ -1,8 +1,11 @@
-import { Button, Popover, Select, Switch } from 'antd';
+import { Button } from '@/Components/ui/button';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/Components/ui/popover';
+import { Switch } from '@/Components/ui/switch';
 import * as React from 'react';
 import { MATERIALS, MaterialId } from '../babylon/materials';
 import { DEFAULT_GCODE_SETTINGS, GcodeSettings } from '../babylon/production/gcode';
 import { defaultValues, Generator, ParamValue, ParamValues } from '../generators';
+import Choice from './Choice';
 import Field from './Field';
 import NumberField from './NumberField';
 
@@ -50,7 +53,7 @@ const GcodeForm: React.FC<{ onDownload: (settings: GcodeSettings) => void }> = (
       <NumberField label='Centre x' unit='mm' min={0} max={1000} value={settings.center.x} onChange={setCenter('x')} />
       <NumberField label='Centre y' unit='mm' min={0} max={1000} value={settings.center.y} onChange={setCenter('y')} />
       <NumberField label='Bed height' hint='Z of the first layer on your machine' unit='mm' min={0} max={1000} step={0.1} value={settings.center.z} onChange={setCenter('z')} />
-      <Button type='primary' block onClick={() => onDownload(settings)}>
+      <Button size='sm' className='mt-3 w-full' onClick={() => onDownload(settings)}>
         Download G-code
       </Button>
     </div>
@@ -71,7 +74,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = (props) => {
         <header>
           <h2>{generator.name}</h2>
           {changed && (
-            <Button type='link' size='small' onClick={props.onReset}>
+            <Button variant='link' size='xs' onClick={props.onReset}>
               Reset
             </Button>
           )}
@@ -93,9 +96,8 @@ const SettingsPanel: React.FC<SettingsPanelProps> = (props) => {
             />
           ) : (
             <Field key={p.id} label={p.label} hint={p.hint}>
-              <Select
-                size='small'
-                aria-label={p.label}
+              <Choice
+                label={p.label}
                 value={values[p.id] as string}
                 options={p.options}
                 onChange={(v) => props.onChange(p.id, v)}
@@ -112,9 +114,8 @@ const SettingsPanel: React.FC<SettingsPanelProps> = (props) => {
           </>
         )}
         <Field label='Material'>
-          <Select
-            size='small'
-            aria-label='Material'
+          <Choice
+            label='Material'
             value={look.material}
             options={MATERIALS.map((m) => ({ value: m.id, label: m.label }))}
             onChange={(material: MaterialId) => onLook({ material })}
@@ -139,7 +140,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = (props) => {
         )}
         {animated && (
           <Field label='Animate'>
-            <Switch size='small' aria-label='Animate' checked={props.playing} onChange={props.onPlaying} />
+            <Switch aria-label='Animate' checked={props.playing} onCheckedChange={props.onPlaying} />
           </Field>
         )}
       </div>
@@ -147,24 +148,21 @@ const SettingsPanel: React.FC<SettingsPanelProps> = (props) => {
       <footer>
         <span>{look.material !== 'plain' && animated ? 'Export, without the shader pattern' : 'Export'}</span>
         <div className='exports'>
-          <Button disabled={props.busy} onClick={() => props.onExport('stl')}>STL</Button>
-          <Button disabled={props.busy} onClick={() => props.onExport('obj')}>OBJ</Button>
-          <Popover
-            trigger='click'
-            visible={printing}
-            onVisibleChange={setPrinting}
-            placement='topRight'
-            title='Printer settings'
-            content={
+          <Button variant='outline' size='sm' disabled={props.busy} onClick={() => props.onExport('stl')}>STL</Button>
+          <Button variant='outline' size='sm' disabled={props.busy} onClick={() => props.onExport('obj')}>OBJ</Button>
+          <Popover open={printing} onOpenChange={setPrinting}>
+            <PopoverTrigger asChild>
+              <Button size='sm' disabled={props.busy || !props.hasPaths}>G-code</Button>
+            </PopoverTrigger>
+            <PopoverContent side='top' align='end' className='w-auto' aria-label='Printer settings'>
+              <PopoverTitle>Printer settings</PopoverTitle>
               <GcodeForm
                 onDownload={(settings) => {
                   setPrinting(false);
                   props.onExportGcode(settings);
                 }}
               />
-            }
-          >
-            <Button type='primary' disabled={props.busy || !props.hasPaths}>G-code</Button>
+            </PopoverContent>
           </Popover>
         </div>
       </footer>

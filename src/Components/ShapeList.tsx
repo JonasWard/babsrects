@@ -1,5 +1,5 @@
-import { FolderOpenOutlined } from '@ant-design/icons';
-import { Button, Upload } from 'antd';
+import { Button } from '@/Components/ui/button';
+import { FolderOpenIcon } from 'lucide-react';
 import * as React from 'react';
 import type { Generator } from '../generators';
 
@@ -11,6 +11,7 @@ interface ShapeListProps {
 }
 
 const ShapeList: React.FC<ShapeListProps> = ({ generators, selected, onSelect, onOpenGcode }) => {
+  const input = React.useRef<HTMLInputElement>(null);
   const groups = Array.from(new Set(generators.map((g) => g.group)));
 
   return (
@@ -35,18 +36,21 @@ const ShapeList: React.FC<ShapeListProps> = ({ generators, selected, onSelect, o
           </section>
         ))}
       </div>
-      <Upload
+      <input
+        ref={input}
+        type='file'
+        hidden
         accept='.gcode,.gco,.g,.nc'
-        showUploadList={false}
-        beforeUpload={(file) => {
-          onOpenGcode(file);
-          return false;
+        onChange={(e) => {
+          const file = e.target.files[0];
+          e.target.value = ''; // so the same file can be opened again
+          if (file) onOpenGcode(file);
         }}
-      >
-        <Button block icon={<FolderOpenOutlined />}>
-          Open G-code
-        </Button>
-      </Upload>
+      />
+      <Button variant='outline' size='sm' onClick={() => input.current.click()}>
+        <FolderOpenIcon />
+        Open G-code
+      </Button>
     </nav>
   );
 };
