@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 import { numberRemapping } from './dataHandling';
 import { catmullPolylineN, positionScaling, tweeningZ } from './postProcessing';
 

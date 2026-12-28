@@ -1,9 +1,9 @@
-import { Material } from '@babylonjs/core/Materials/material';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { Buffer } from '@babylonjs/core/Meshes/buffer';
-import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Material } from '@babylonjs/core/Materials/material.pure';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
+import { Buffer } from '@babylonjs/core/Buffers/buffer.pure';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import { Scene } from '@babylonjs/core/scene';
+import { Scene } from '@babylonjs/core/scene.pure';
 
 /** points on top of each other have no direction, and so no frame either */
 export const withoutDuplicates = (points: Vector3[]): Vector3[] =>

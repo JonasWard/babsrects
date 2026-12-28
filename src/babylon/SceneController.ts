@@ -1,17 +1,17 @@
-import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
-import '@babylonjs/core/Culling/ray';
-import { Engine } from '@babylonjs/core/Engines/engine';
-import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
-import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
-import { Material } from '@babylonjs/core/Materials/material';
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { VertexBuffer } from '@babylonjs/core/Meshes/buffer';
-import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
-import { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { Scene } from '@babylonjs/core/scene';
-import { LinesBuilder } from '@babylonjs/core/Meshes/Builders/linesBuilder';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.pure';
+import { Engine } from '@babylonjs/core/Engines/engine.pure';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.pure';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.pure';
+import { Material } from '@babylonjs/core/Materials/material.pure';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.pure';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.pure';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
+import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh.pure';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
+import { Scene } from '@babylonjs/core/scene.pure';
+import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.pure';
+import { registerBabylon } from './register';
 import type { Shape } from '../generators/types';
 import { ParallelTransportMesh, withoutDuplicates } from './geometry/parallelTransportFrames';
 import { createMaterial, MaterialId } from './materials';
@@ -58,6 +58,7 @@ export class SceneController {
   animated = false;
 
   constructor(private canvas: HTMLCanvasElement) {
+    registerBabylon();
     this.engine = new Engine(canvas, true, {}, true);
     this.scene = new Scene(this.engine);
     // same handedness as the printer and the exported files, z is up
@@ -216,7 +217,7 @@ export class SceneController {
       lines.push([new Vector3(centerX + o, centerY - half, z), new Vector3(centerX + o, centerY + half, z)]);
       lines.push([new Vector3(centerX - half, centerY + o, z), new Vector3(centerX + half, centerY + o, z)]);
     }
-    this.grid = LinesBuilder.CreateLineSystem('grid', { lines }, this.scene);
+    this.grid = CreateLineSystem('grid', { lines }, this.scene);
     this.grid.color = new Color3(0.27, 0.42, 0.46);
     this.grid.isPickable = false;
   }

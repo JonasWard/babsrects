@@ -1,7 +1,7 @@
-import { Buffer } from '@babylonjs/core/Meshes/buffer';
-import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Buffer } from '@babylonjs/core/Buffers/buffer.pure';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import { Scene } from '@babylonjs/core/scene';
+import { Scene } from '@babylonjs/core/scene.pure';
 
 /** flat grid around the origin, with the same attributes as the tubes so all shaders work on it */
 export const createSurface = (size: number, xCount: number, yCount: number, scene: Scene): Mesh => {

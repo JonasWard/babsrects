@@ -1,4 +1,4 @@
-import { Vector2 } from '@babylonjs/core/Maths/math.vector';
+import { Vector2 } from '@babylonjs/core/Maths/math.vector.pure';
 
 type HashDict = { [cellID: string]: Vector2[] };
 export type GrowthEdge = [Vector2, Vector2]

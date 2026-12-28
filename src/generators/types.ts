@@ -1,6 +1,6 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { Scene } from '@babylonjs/core/scene';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
+import { Scene } from '@babylonjs/core/scene.pure';
 import type { MaterialId } from '../babylon/materials';
 import type { Channel, Readings } from '../data';
 

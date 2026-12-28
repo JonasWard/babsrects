@@ -1,7 +1,7 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import { Scene } from '@babylonjs/core/scene';
+import { Scene } from '@babylonjs/core/scene.pure';
 import { v4 } from 'uuid';
 import { catmullPolygonN } from '../../shapeGen/postProcessing';
 import { findAllChainsOfDualDegreeNodes, hEdgesToGraph } from './graphs';
