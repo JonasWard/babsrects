@@ -3,14 +3,23 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { Scene } from '@babylonjs/core/scene.pure';
 import type { MaterialId } from '../babylon/materials';
 import type { Surface } from '../babylon/geometry/meshGrowth';
+import type { Light } from '../babylon/geometry/treeGrowth';
 import type { Channel, Readings } from '../data';
 
-export type ParamValue = number | string;
+export type ParamValue = number | string | Light[];
 export type ParamValues = Record<string, ParamValue>;
 
+/** a sphere around the shape */
+export interface Surroundings {
+  centre: number[];
+  radius: number;
+}
+
 export type Param = { id: string; label: string; hint?: string } & (
-  | { kind: 'number'; min: number; max: number; step?: number; unit?: string; value: number }
+  | { kind: 'number'; min: number; max: number; step?: number; unit?: string; value: number; note?: (value: number) => { good: boolean; text: string } }
   | { kind: 'choice'; options: { value: string; label: string }[]; value: string }
+  // drawn as arrows in the 3D view, at `around`
+  | { kind: 'lights'; value: Light[]; around: (values: any) => Surroundings }
 );
 
 export interface Shape {

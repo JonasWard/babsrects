@@ -80,6 +80,55 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .ar-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .ar-buttons button { height: 48px; padding: 0 20px; border-radius: 24px; font-size: 16px; }
 
+/* lights, as arrows in the 3D view and as a list */
+.light-arrows { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.light-arrows > div { --light: #c9ab66; }
+.light-arrows > .chosen { --light: #ffd678; }
+.light-arrows > .behind { opacity: 0.45; }
+.light-arrows svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.light-arrows line { stroke: var(--light); }
+.light-arrows polygon { fill: var(--light); }
+.light-arrows button { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; touch-action: none; cursor: grab; }
+.light-arrows button:active { cursor: grabbing; }
+.light-arrows button::after { content: ''; display: block; width: 20px; height: 20px; margin: 12px; border: 3px solid var(--deep); border-radius: 50%; background: var(--light); }
+.light-arrows .chosen button::after { border-color: #ffffff; }
+.lights { margin-bottom: 12px; }
+.settings .lights h3 { border: 0; margin: 0; padding: 0; }
+.settings .lights header { margin-bottom: 6px; }
+.lights header span, .light-strength span, .lights p { color: var(--ink-soft); }
+.presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.presets button { height: 30px; }
+.compact .presets { grid-template-columns: repeat(4, auto); }
+button[aria-pressed='true'][data-slot='button'] { background: var(--accent-wash); border-color: var(--accent); color: #96391c; }
+.lights ul { list-style: none; margin: 8px -8px; padding: 0; }
+.light { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-radius: 8px; }
+.light > div { flex: 1; min-width: 0; }
+.light.chosen { background: var(--accent-wash); }
+.light [data-slot='slider'] { padding: 8px 0; }
+.light-strength { display: flex; justify-content: space-between; gap: 8px; }
+.light strong { font-weight: 600; }
+.light-dial { flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; touch-action: none; cursor: grab; }
+.light-dial svg { display: block; width: 100%; height: 100%; }
+.light-dial .sky { fill: var(--deep); }
+.light-dial .halfway { fill: none; stroke: #4a727b; }
+.light-dial line { stroke: #ffd678; stroke-width: 2; }
+.light-dial .tree { fill: #ead9c3; }
+.light-dial .sun { fill: #ffd678; }
+.lights.compact { display: flex; flex-direction: column; gap: 12px; margin: 0; }
+.compact .light { padding: 0; gap: 18px; }
+.compact .light-dial { width: 132px; height: 132px; }
+.compact .light > div > span:not([data-slot]) { display: block; color: var(--ink-soft); margin-bottom: 8px; }
+.compact .light [data-slot='slider'] { padding: 14px 0; }
+.light-tabs { display: flex; gap: 8px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.light-tabs button { flex: none; }
+.light-buttons { display: flex; gap: 8px; }
+.light-buttons button { flex: 1; }
+.compact button[data-slot='button'] { height: 44px; }
+.compact .presets button { padding: 0 4px; }
+.settings .note { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: #96391c; font-weight: 600; }
+.settings .note.good { color: #20603f; }
+.note svg { width: 16px; height: 16px; }
+
 /* settings */
 .side { grid-area: settings; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
 .side > .logo { align-self: flex-end; margin: 4px 8px 0; }

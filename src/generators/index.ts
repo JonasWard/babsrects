@@ -10,11 +10,13 @@ import {
 import { lightGyroidRelief, offsetPolyline } from '../babylon/geometry/postProcessing';
 import { MeshGrowth } from '../babylon/geometry/meshGrowth';
 import { profile } from '../babylon/geometry/rrreefsProfile';
-import { sliceMesh } from '../babylon/geometry/slicing';
+import { sliceBranches, sliceMesh } from '../babylon/geometry/slicing';
 import { createSurface } from '../babylon/geometry/surface';
+import { SELF_SUPPORTING_ANGLE, TreeGrowth } from '../babylon/geometry/treeGrowth';
 import { VolumetricCell, VolumetricMesh } from '../babylon/geometry/volumetricMesh';
 import { laplacianSmoothing, numberRemapping, resample, sampleSpline, VASE_PROFILE } from '../shapeGen/dataHandling';
 import { dataToColumn, lightAndSoundToWall } from '../shapeGen/dataToShape';
+import { DEFAULT_LIGHTS } from './lights';
 import { seededRandom } from './random';
 import type { Generator, Param } from './types';
 
@@ -246,6 +248,48 @@ const blob: Generator = {
   },
 };
 
+const tree: Generator = {
+  id: 'tree',
+  name: 'Growing tree',
+  group: 'Growth',
+  description: 'Branches grow towards the light. More light on a side gives more branches there.',
+  channels: [],
+  tubeRadius: 0.8,
+  params: [
+    {
+      kind: 'lights',
+      id: 'lights',
+      label: 'Lights',
+      value: DEFAULT_LIGHTS,
+      around: (p) => ({ centre: [0, 0, p.trunk + p.crown * 0.88], radius: p.crown * 1.4 }),
+    },
+    {
+      ...number('angle', 'Branch angle', SELF_SUPPORTING_ANGLE, 10, 75, 1, '°', 'No branch is flatter than this'),
+      note: (v) =>
+        v >= SELF_SUPPORTING_ANGLE
+          ? { good: true, text: 'Prints without support' }
+          : { good: false, text: 'Flat branches may need support' },
+    } as Param,
+    number('crown', 'Crown size', 78, 30, 200, 1, 'mm', 'How far the branches reach towards a light'),
+    number('trunk', 'Trunk height', 26, 5, 120, 1, 'mm'),
+    number('density', 'Density', 700, 100, 2000, 50, undefined, 'Number of points of light that branches grow towards'),
+    number('twig', 'Twig thickness', 3, 1.5, 8, 0.1, 'mm', 'Of the thinnest branches. The others follow from what they carry'),
+    number('gnarliness', 'Gnarliness', 0, 0, 1, 0.05),
+    layerHeight(1.6),
+    seed,
+  ],
+  *grow(p) {
+    const branches = new TreeGrowth({ ...p, random: seededRandom(p.seed) });
+    yield { preview: branches.surface() };
+    while (branches.grow()) yield { preview: branches.surface() };
+
+    for (const paths of sliceBranches(branches.pieces(), p.layerHeight)) {
+      yield* paths;
+      yield undefined;
+    }
+  },
+};
+
 const reef: Generator = {
   id: 'reef',
   name: 'Reef profile',
@@ -420,5 +464,5 @@ const surface: Generator = {
 };
 
 export const GENERATORS: Generator[] = [
-  wall, column, growth, blob, reef, circles, helix, sine, walk, lines, voxels, surface,
+  wall, column, growth, blob, tree, reef, circles, helix, sine, walk, lines, voxels, surface,
 ];

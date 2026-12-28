@@ -9,7 +9,8 @@ import { createHelicalCurve } from './babylon/geometry/directedCurve';
 import { ParallelTransportMesh } from './babylon/geometry/parallelTransportFrames';
 import { MeshGrowth } from './babylon/geometry/meshGrowth';
 import { offsetPolyline } from './babylon/geometry/postProcessing';
-import { loopsAt, sliceMesh } from './babylon/geometry/slicing';
+import { loopsAt, sliceBranches, sliceMesh } from './babylon/geometry/slicing';
+import { Light, SELF_SUPPORTING_ANGLE, TreeGrowth, TreeInput } from './babylon/geometry/treeGrowth';
 import { HalfEdge, VolumetricCell } from './babylon/geometry/volumetricMesh';
 import { boundingBox, createGcode, DEFAULT_GCODE_SETTINGS, parseGcode } from './babylon/production/gcode';
 import { bake } from './babylon/production/bake';
@@ -284,6 +285,73 @@ describe('growing surfaces', () => {
       })
     );
     expect(crossings).toBeLessThan(loops.flat().length / 1000);
+  });
+});
+
+describe('trees', () => {
+  const light = (azimuth: number, height: number, strength = 1): Light => ({ azimuth, height, strength });
+  const plant = (settings: Partial<TreeInput> = {}, seed = 1) => {
+    const tree = new TreeGrowth({
+      lights: [light(0, 35)], angle: SELF_SUPPORTING_ANGLE, crown: 60, trunk: 20, density: 400, twig: 3, gnarliness: 0,
+      random: seededRandom(seed), ...settings,
+    });
+    while (tree.grow());
+    return tree.pieces();
+  };
+  const LAYER = 1.6;
+  const contains = (loop: Vector3[], p: Vector3) =>
+    loop.slice(1).reduce((inside, b, i) => {
+      const a = loop[i];
+      return a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? !inside : inside;
+    }, false);
+  /** loops without anything of the layer before below them */
+  const startingInMidAir = (layers: Vector3[][][]) =>
+    layers.slice(1).flatMap((loops, i) =>
+      loops.filter((loop) => !loop.some((p) =>
+        layers[i].some((below) => contains(below, p) || below.some((v) => Math.hypot(v.x - p.x, v.y - p.y) < LAYER * 1.15))
+      ))
+    );
+
+  it.each([
+    [[light(0, 5, 1.2)]],
+    [[light(200, 35), light(20, 60, 0.4)]],
+    [[light(0, 20), light(120, 20), light(240, 20)]],
+    [[0, 45, 90, 135, 180, 225, 270, 315].map((a, i) => light(a, 8 + i * 10, 0.3 + i * 0.1))],
+  ])('stands on its own with the lights %#', (lights) => {
+    [1, 2].forEach((seed) => {
+      const layers = [...sliceBranches(plant({ lights, gnarliness: seed === 1 ? 0 : 0.6 }, seed), LAYER)];
+      layers.flat().forEach((loop) => expect(loop[0].equals(loop[loop.length - 1])).toBe(true));
+      expect(layers.flat().length).toBeGreaterThan(layers.length);
+      expect(startingInMidAir(layers)).toHaveLength(0);
+    });
+  });
+  it('has no branch that is flatter than allowed', () => {
+    [20, 43, 60].forEach((angle) =>
+      plant({ angle, trunk: 10, gnarliness: 0.5 }).slice(15).forEach(({ from, to }) => {
+        const length = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        expect((to[2] - from[2]) / length).toBeGreaterThanOrEqual(Math.sin((angle * Math.PI) / 180) - 1e-6);
+      })
+    );
+  });
+  it('grows towards the light, and more where there is more', () => {
+    const middle = (pieces: ReturnType<typeof plant>) => pieces.reduce((sum, p) => sum + p.to[0], 0) / pieces.length;
+    expect(middle(plant())).toBeGreaterThan(5);
+    expect(middle(plant({ lights: [light(180, 35)] }))).toBeLessThan(-5);
+    expect(middle(plant({ lights: [light(0, 35), light(180, 35, 0.4)] }))).toBeGreaterThan(2);
+  });
+  it('gives the same tree for the same seed, and one without light too', () => {
+    expect(plant()).toEqual(plant());
+    expect(plant({}, 2)).not.toEqual(plant());
+    expect(plant({ lights: [] }).length).toBeGreaterThan(50);
+  });
+  it.each(['angle', 'crown', 'trunk', 'density', 'twig', 'gnarliness', 'layerHeight'])('gives a shape at both ends of %s', (id) => {
+    const param = GENERATORS.find((g) => g.id === 'tree').params.find((p) => p.id === id);
+    if (param.kind !== 'number') throw new Error();
+    [param.min, param.max].forEach((v) => {
+      const points = run('tree', { [id]: v }).paths.flat();
+      expect(points.length).toBeGreaterThan(500);
+      expect(points.every((p) => Number.isFinite(p.x + p.y + p.z) && p.z > 0)).toBe(true);
+    });
   });
 });
 

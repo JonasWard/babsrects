@@ -1,10 +1,13 @@
 import { Button } from '@/Components/ui/button';
 import { Switch } from '@/Components/ui/switch';
+import { CheckIcon, TriangleAlertIcon } from 'lucide-react';
 import * as React from 'react';
+import type { Light } from '../babylon/geometry/treeGrowth';
 import { MATERIALS, MaterialId } from '../babylon/materials';
 import { defaultValues, Generator, ParamValue, ParamValues } from '../generators';
 import Choice from './Choice';
 import Field from './Field';
+import LightsField from './LightsField';
 import NumberField from './NumberField';
 
 export interface Look {
@@ -32,6 +35,10 @@ interface ShapeSettingsProps {
   playing: boolean;
   onPlaying: (playing: boolean) => void;
   hasPaths: boolean;
+  chosenLight: number;
+  onChooseLight: (index: number) => void;
+  /** the lights are somewhere else */
+  withoutLights?: boolean;
 }
 
 const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
@@ -52,30 +59,50 @@ const ShapeSettings: React.FC<ShapeSettingsProps> = (props) => {
       </header>
       <p>{generator.description}</p>
 
-      {generator.params.map((p) =>
-        p.kind === 'number' ? (
-          <NumberField
-            key={p.id}
-            label={p.label}
-            hint={p.hint}
-            unit={p.unit}
-            min={p.min}
-            max={p.max}
-            step={p.step}
-            value={values[p.id] as number}
-            onChange={(v) => props.onChange(p.id, v)}
-          />
-        ) : (
-          <Field key={p.id} label={p.label} hint={p.hint}>
-            <Choice
+      {generator.params.map((p) => {
+        if (p.kind === 'lights')
+          return props.withoutLights ? null : (
+            <LightsField
+              key={p.id}
+              lights={values[p.id] as Light[]}
+              onChange={(v) => props.onChange(p.id, v)}
+              chosen={props.chosenLight}
+              onChoose={props.onChooseLight}
+            />
+          );
+        if (p.kind === 'choice')
+          return (
+            <Field key={p.id} label={p.label} hint={p.hint}>
+              <Choice
+                label={p.label}
+                value={values[p.id] as string}
+                options={p.options}
+                onChange={(v) => props.onChange(p.id, v)}
+              />
+            </Field>
+          );
+        const note = p.note?.(values[p.id] as number);
+        return (
+          <React.Fragment key={p.id}>
+            <NumberField
               label={p.label}
-              value={values[p.id] as string}
-              options={p.options}
+              hint={p.hint}
+              unit={p.unit}
+              min={p.min}
+              max={p.max}
+              step={p.step}
+              value={values[p.id] as number}
               onChange={(v) => props.onChange(p.id, v)}
             />
-          </Field>
-        )
-      )}
+            {note && (
+              <p className={note.good ? 'note good' : 'note'}>
+                {note.good ? <CheckIcon /> : <TriangleAlertIcon />}
+                {note.text}
+              </p>
+            )}
+          </React.Fragment>
+        );
+      })}
 
       <h3>Look</h3>
       {props.hasPaths && (

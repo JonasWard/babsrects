@@ -10,12 +10,15 @@ import { createUSDZ } from '../babylon/production/usdz';
 import { openQuickLook } from '../babylon/quickLook';
 import { SceneController, Stats, View } from '../babylon/SceneController';
 import type { Surface } from '../babylon/geometry/meshGrowth';
+import type { Light } from '../babylon/geometry/treeGrowth';
 import type { ArSession, ArStatus } from '../babylon/webAR';
 import { DATASETS, readingCount, sliceReadings } from '../data';
-import { defaultValues, Generator, GENERATORS, ParamValues } from '../generators';
+import { defaultValues, Generator, GENERATORS, ParamValue, ParamValues } from '../generators';
 import ArOverlay from './ArOverlay';
 import Drawer from './Drawer';
 import ExportPanel, { MeshFormat } from './ExportPanel';
+import LightArrows from './LightArrows';
+import LightsField from './LightsField';
 import Logo from './Logo';
 import OpenGcode from './OpenGcode';
 import ReadingsStrip from './ReadingsStrip';
@@ -33,6 +36,10 @@ const VIEWS: { id: View; label: string }[] = [
 ];
 
 const FRAME_BUDGET = 12; // ms
+/** a surface is sliced a few layers at a time, or it would be over before you see it */
+const LAYERS_PER_FRAME = 3;
+/** slow shapes start again this long after the last change, and not for every step of a drag */
+const SETTLING_TIME = 150; // ms
 
 /** the AR viewer of Apple gets slow with more than about 100,000 triangles */
 const AR_TRIANGLES = 100000;
@@ -90,6 +97,23 @@ const Workspace: React.FC = () => {
     [usesReadings, datasetId, from, to]
   );
 
+  const wanted = React.useMemo(() => ({ generator, values, readings }), [generator, values, readings]);
+  const [settled, setSettled] = React.useState(wanted);
+  const shown = generator.grow && settled.generator === generator ? settled : wanted;
+  React.useEffect(() => {
+    const handle = setTimeout(() => setSettled(wanted), SETTLING_TIME);
+    return () => clearTimeout(handle);
+  }, [wanted]);
+
+  const lightsParam = generator.params.find((p) => p.kind === 'lights');
+  const lights = lightsParam && (values[lightsParam.id] as Light[]);
+  const [chosenLight, setChosenLight] = React.useState(0);
+  React.useEffect(() => setChosenLight(0), [generator]);
+  const around = React.useMemo(
+    () => (lightsParam?.kind === 'lights' ? lightsParam.around(values) : undefined),
+    [lightsParam, values]
+  );
+
   React.useEffect(() => {
     if (!notice) return;
     const handle = setTimeout(() => setNotice(undefined), 6000);
@@ -128,6 +152,7 @@ const Workspace: React.FC = () => {
   React.useEffect(() => {
     const scene = controller.current;
     if (!scene) return;
+    const { generator, values, readings } = shown;
 
     const frame = () => {
       if (framed.current === generator.id) return;
@@ -146,6 +171,8 @@ const Workspace: React.FC = () => {
       try {
         setError(undefined);
         setProgress(undefined);
+        const lit = generator.params.find((p) => p.kind === 'lights');
+        scene.room = lit?.kind === 'lights' ? lit.around(values) : undefined;
         if (generator.build) {
           scene.show(generator.build(values, readings));
           setStats(scene.stats);
@@ -164,13 +191,13 @@ const Workspace: React.FC = () => {
           try {
             const start = performance.now();
             let done = false;
+            let layers = 0;
             let preview: Surface | undefined;
             while (!paused.current && !done && performance.now() - start < FRAME_BUDGET) {
               const step = steps.next();
               done = step.done;
               if (!step.value) {
-                // one layer per frame, or the slicing would be over before you see it
-                if (grown) break;
+                if (grown && ++layers === LAYERS_PER_FRAME) break;
                 continue;
               }
               if ('preview' in step.value) {
@@ -201,7 +228,7 @@ const Workspace: React.FC = () => {
     });
 
     return () => cancelAnimationFrame(handle);
-  }, [generator, values, readings]);
+  }, [shown]);
 
   const togglePause = () => {
     paused.current = !paused.current;
@@ -262,11 +289,14 @@ const Workspace: React.FC = () => {
   const busy = progress !== undefined || !stats;
   const hasPaths = stats ? stats.length > 0 : true;
 
+  const change = (id: string, value: ParamValue) =>
+    setParams((p) => ({ ...p, [selected]: { ...p[selected], [id]: value } }));
+
   const settings = (
     <ShapeSettings
       generator={generator}
       values={values}
-      onChange={(id, value) => setParams((p) => ({ ...p, [selected]: { ...p[selected], [id]: value } }))}
+      onChange={change}
       onReset={() => setParams((p) => ({ ...p, [selected]: {} }))}
       look={look}
       onLook={({ color: newColor, ...rest }) => {
@@ -276,6 +306,9 @@ const Workspace: React.FC = () => {
       playing={playing}
       onPlaying={setPlaying}
       hasPaths={hasPaths}
+      chosenLight={chosenLight}
+      onChooseLight={setChosenLight}
+      withoutLights={mobile}
     />
   );
 
@@ -315,6 +348,16 @@ const Workspace: React.FC = () => {
 
       <main>
         <canvas ref={canvas} aria-label={`3D view of ${generator.name}`} />
+        {lights && !arStatus && !error && (
+          <LightArrows
+            controller={controller}
+            around={around}
+            lights={lights}
+            onChange={(index, light) => change(lightsParam.id, lights.map((l, i) => (i === index ? light : l)))}
+            chosen={chosenLight}
+            onChoose={setChosenLight}
+          />
+        )}
         <div className='views'>
           {VIEWS.map((v) => (
             <button key={v.id} onClick={() => controller.current?.fit(v.id)}>
@@ -373,6 +416,23 @@ const Workspace: React.FC = () => {
         <Drawer
           onResized={() => controller.current?.fit()}
           tabs={[
+            ...(lights
+              ? [
+                  {
+                    id: 'lights',
+                    label: 'Lights',
+                    content: (
+                      <LightsField
+                        compact
+                        lights={lights}
+                        onChange={(v) => change(lightsParam.id, v)}
+                        chosen={chosenLight}
+                        onChoose={setChosenLight}
+                      />
+                    ),
+                  },
+                ]
+              : []),
             { id: 'settings', label: 'Settings', content: settings },
             ...(readingsStrip ? [{ id: 'readings', label: 'Readings', content: readingsStrip }] : []),
             {
