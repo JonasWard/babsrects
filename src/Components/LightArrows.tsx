@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Light, lightDirection } from '../babylon/geometry/treeGrowth';
+import { dot } from '../babylon/geometry/vectors';
 import type { SceneController } from '../babylon/SceneController';
 import { lightName, MIN_HEIGHT, nudge } from '../generators/lights';
 import type { Surroundings } from '../generators/types';
@@ -16,8 +17,6 @@ interface LightArrowsProps {
 }
 
 const INNER = 0.8; // of the way from the middle to the start of the arrow
-
-const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** the lights as arrows around the shape, on top of the 3D view. Dragging the start of one aims it */
 const LightArrows: React.FC<LightArrowsProps> = ({ controller, around, lights, onChange, chosen, onChoose }) => {

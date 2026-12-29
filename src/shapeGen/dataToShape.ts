@@ -67,7 +67,7 @@ export const lightAndSoundToWall = (
 };
 
 /** every series is a corner of the column, its values are the radius at that height */
-export const dataToLayers = (
+const dataToLayers = (
   dataArrays: number[][],
   layerHeight: number,
   inBetweenPositions: number,

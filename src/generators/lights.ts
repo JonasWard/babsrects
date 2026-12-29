@@ -4,11 +4,11 @@ const light = (azimuth: number, height: number, strength = 1): Light => ({ azimu
 
 export const DEFAULT_LIGHTS = [light(0, 38, 1.1), light(180, 38, 0.6), light(90, 86, 0.7)];
 
-export const LIGHT_PRESETS: { label: string; lights: Light[] }[] = [
-  { label: 'One side', lights: [light(0, 38, 1.1)] },
-  { label: 'Two sides', lights: [light(0, 35), light(180, 35)] },
-  { label: 'All around', lights: [0, 72, 144, 216, 288].map((a) => light(a, 32, 0.8)) },
-  { label: 'From above', lights: [light(90, 88, 0.8)] },
+export const LIGHT_PRESETS: { label: string; value: Light[] }[] = [
+  { label: 'One side', value: [light(0, 38, 1.1)] },
+  { label: 'Two sides', value: [light(0, 35), light(180, 35)] },
+  { label: 'All around', value: [0, 72, 144, 216, 288].map((a) => light(a, 32, 0.8)) },
+  { label: 'From above', value: [light(90, 88, 0.8)] },
 ];
 
 export const MIN_HEIGHT = 5;

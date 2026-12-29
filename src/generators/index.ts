@@ -213,7 +213,7 @@ const blob: Generator = {
   channels: [],
   tubeRadius: 1,
   params: [
-    { kind: 'stages', id: 'stages', label: 'Stages', value: STAGE_PRESETS[0].stages },
+    { kind: 'stages', id: 'stages', label: 'Stages', value: STAGE_PRESETS[0].value },
     number('radius', 'Start radius', 25, 10, 100, 1, 'mm'),
     number('boundary', 'Boundary radius', 200, 30, 300, 1, 'mm', 'The folds stay inside a sphere of this size'),
     layerHeight(2),

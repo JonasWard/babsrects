@@ -1,4 +1,5 @@
 import type { Surface } from './meshGrowth';
+import { dot } from './vectors';
 
 /** light without a position, only a side it comes from */
 export interface Light {
@@ -40,6 +41,8 @@ export const SELF_SUPPORTING_ANGLE = 43;
 
 const RADIANS = Math.PI / 180;
 const MAX_PIECES = 9000;
+/** branches do not start lower than this part of the trunk */
+const LOWEST_FORK = 0.6;
 /** part of the crown that is there without any light */
 const DARK_REACH = 0.42;
 const DARK_CHANCE = 0.12;
@@ -62,7 +65,6 @@ export const lightDirection = ({ azimuth, height }: Pick<Light, 'azimuth' | 'hei
   Math.sin(height * RADIANS),
 ];
 
-const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const normalize = (v: Point): Point => {
   const length = Math.hypot(...v) || 1;
   return [v[0] / length, v[1] / length, v[2] / length];
@@ -121,8 +123,7 @@ export class TreeGrowth {
     const top = this.points[this.points.length - 1];
     const centre: Point = [top[0], top[1], trunk + crown * 0.88];
     const bottom = trunk + crown * 0.25;
-    // branches do not start lower than this on the trunk
-    const lowest = trunk * 0.6;
+    const lowest = trunk * LOWEST_FORK;
 
     for (let tries = 0; this.targets.length < density && tries < density * 400; tries++) {
       const at = [0, 1, 2].map(() => (random() * 2 - 1) * 1.15) as Point;
@@ -145,7 +146,7 @@ export class TreeGrowth {
   /** checks for which points of light a new piece is the closest one */
   private offer(i: number) {
     const [x, y, z] = this.points[i];
-    if (z < this.input.trunk * 0.6) return;
+    if (z < this.input.trunk * LOWEST_FORK) return;
     this.targets.forEach((t) => {
       const [dx, dy, dz] = [t.point[0] - x, t.point[1] - y, t.point[2] - z];
       const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);

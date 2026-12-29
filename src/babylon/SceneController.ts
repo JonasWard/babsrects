@@ -6,7 +6,7 @@ import { Material } from '@babylonjs/core/Materials/material.pure';
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.pure';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.pure';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
 import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
@@ -16,6 +16,7 @@ import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.p
 import type { Shape, Surroundings } from '../generators/types';
 import type { Surface } from './geometry/meshGrowth';
 import { ParallelTransportMesh, withoutDuplicates } from './geometry/parallelTransportFrames';
+import { setShaderAttributes } from './geometry/shaderAttributes';
 import { createMaterial, MaterialId } from './materials';
 import { registerBabylon } from './register';
 import { bake, BakedMesh, normalize, smoothNormals, SourceMesh } from './production/bake';
@@ -156,8 +157,7 @@ export class SceneController {
     const vertexData = new VertexData();
     Object.assign(vertexData, { positions, indices, normals });
     vertexData.applyToMesh(mesh);
-    // which way the shaders move it
-    mesh.setVerticesBuffer(new Buffer(this.engine, normals, false, 3).createVertexBuffer('directionA', 0, 3));
+    setShaderAttributes(mesh, normals);
     this.prepare(mesh);
     return mesh;
   }

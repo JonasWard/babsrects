@@ -232,9 +232,9 @@ describe('growing surfaces', () => {
 
   it.each<[string, Stage[]]>([
     ...PLACES.map(({ id }): [string, Stage[]] => [id, [{ place: id, length: 45, strength: 0.7, fold: 13 }]]),
-    ...STAGE_PRESETS.map(({ label, stages }): [string, Stage[]] => [
+    ...STAGE_PRESETS.map(({ label, value }): [string, Stage[]] => [
       label,
-      stages.map((s) => ({ ...s, length: Math.round(s.length / 2), fold: s.fold * 1.3 })),
+      value.map((s) => ({ ...s, length: Math.round(s.length / 2), fold: s.fold * 1.3 })),
     ]),
   ])('stays closed, above the bed and inside of the boundary: %s', (_, stages) => {
     const { positions: p, indices: f, twins, pointCount, counts } = grown(1, stages);

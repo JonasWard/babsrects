@@ -144,7 +144,7 @@ const MIDDLE = ROW / 2;
  * Where branches cross a height. The distance to the closest branch is measured on a grid, and smoothed a
  * little: that way branches melt together where they meet, without lines inside of each other.
  */
-export const branchLoopsAt = (pieces: Piece[], height: number, cell: number): Vector3[][] => {
+const branchLoopsAt = (pieces: Piece[], height: number, cell: number): Vector3[][] => {
   const key = (i: number, j: number) => (i + MIDDLE) * ROW + j + MIDDLE;
   const measured = new Map<number, number>();
 

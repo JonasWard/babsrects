@@ -1,7 +1,7 @@
-import { Buffer } from '@babylonjs/core/Buffers/buffer.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Scene } from '@babylonjs/core/scene.pure';
+import { setShaderAttributes } from './shaderAttributes';
 
 /** flat grid around the origin, with the same attributes as the tubes so all shaders work on it */
 export const createSurface = (size: number, xCount: number, yCount: number, scene: Scene): Mesh => {
@@ -31,13 +31,7 @@ export const createSurface = (size: number, xCount: number, yCount: number, scen
   Object.assign(vertexData, { positions, indices, uvs, normals: up });
   vertexData.applyToMesh(mesh);
 
-  const attributes: [string, number[], number][] = [
-    ['directionA', up, 3],
-    ['patternUV', uvs, 2],
-  ];
-  attributes.forEach(([name, data, stride]) =>
-    mesh.setVerticesBuffer(new Buffer(scene.getEngine(), data, false, stride).createVertexBuffer(name, 0, stride))
-  );
+  setShaderAttributes(mesh, up, uvs);
 
   return mesh;
 };

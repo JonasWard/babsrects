@@ -2,9 +2,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Scene } from '@babylonjs/core/scene.pure';
-import { v4 } from 'uuid';
 import { catmullPolygonN } from '../../shapeGen/postProcessing';
-import { findAllChainsOfDualDegreeNodes, hEdgesToGraph } from './graphs';
 
 type IVector = { x: number; y: number; z: number };
 
@@ -13,37 +11,18 @@ const toIVector = (v: Vector3): IVector => ({ x: v.x, y: v.y, z: v.z });
 export class VolumetricVertex {
   position: Vector3;
   halfEdge?: HalfEdge;
-  id: string;
   private offspring?: VolumetricVertex;
-  private linkedFaces: Set<VolumetricFace>;
 
   constructor(position: Vector3, halfEdge?: HalfEdge) {
     this.position = position;
 
     if (halfEdge) this.halfEdge = halfEdge;
-
-    this.linkedFaces = new Set();
-
-    this.id = v4();
   }
 
   public setHalfEdge = (he: HalfEdge) => this.halfEdge = he;
-  public removeHalfEdge = () => this.halfEdge = undefined;
-
-  public asIVector = (): IVector => toIVector(this.position);
-
-  public positionAsArray = (): [number, number, number] => [
-    this.position.x,
-    this.position.y,
-    this.position.z,
-  ];
 
   public getHalfEdges = (): HalfEdge[] => {
     return this.halfEdge.getVertexEdges();
-  }
-
-  public getHalfFaces = (): VolumetricFace[] => {
-    return this.halfEdge.getVertexFaces();
   }
 
   public getFaces = (): VolumetricFace[] =>
@@ -64,16 +43,10 @@ export class VolumetricVertex {
     );
   }
 
-  public clearOffspring = () => (this.offspring = undefined);
-
   public getOffspring(value?: number): VolumetricVertex {
     if (!this.offspring) this.setOffspring(value);
     return this.offspring;
   }
-
-  public clearLinkedFaces = () =>
-    (this.linkedFaces = new Set<VolumetricFace>());
-  public addLinkedFace = (face: VolumetricFace) => this.linkedFaces.add(face);
 }
 
 export class HalfEdge {
@@ -83,7 +56,6 @@ export class HalfEdge {
   halfEdgePair: HalfEdge | undefined;
   halfFacePair: HalfEdge | undefined;
   previous?: HalfEdge;
-  id: string;
   private faceOffspring?: VolumetricFace;
 
   constructor(vertex: VolumetricVertex, next?: HalfEdge, halfEdgePair?: HalfEdge, halfFacePair?: HalfEdge) {
@@ -92,8 +64,6 @@ export class HalfEdge {
     if (next) this.setNext(next);
     if (halfEdgePair) this.halfEdgePair = halfEdgePair;
     if (halfFacePair) this.halfFacePair = halfFacePair;
-
-    this.id = v4();
   }
 
   public getDirectionVector = (): Vector3 | undefined => {
@@ -131,17 +101,7 @@ export class HalfEdge {
 
   public setFace = (face: VolumetricFace) => (this.face = face);
 
-  public isNaked = (): boolean => this.halfEdgePair === undefined;
-
-  public getVertex = (): VolumetricVertex => this.vertex;
-
   public getVertexPrevious = (): VolumetricVertex => this.previous.vertex;
-
-  public asLine = () => {
-    if (this.previous)
-      return [this.previous.vertex.asIVector(), this.vertex.asIVector()];
-    else console.warn('HalfEdge.asLine: no previous set');
-  };
 
   public getChain = (): HalfEdge[] => {
     const hedges: HalfEdge[] = [this];
@@ -170,10 +130,6 @@ export class HalfEdge {
     }
 
     return Array.from(hedges);
-  }
-
-  public getVertexFaces = (): VolumetricFace[] => {
-    return this.getVertexEdges().map(v => v.face);
   }
 
   public getA = () =>
@@ -211,10 +167,6 @@ export class HalfEdge {
   ) => {
     // assumes that the given edges form a ring
 
-    // check whether the chains are closed & order them
-    const { vertexMap, undirectedEdgesMap } = hEdgesToGraph(hEdges);
-    const chains = findAllChainsOfDualDegreeNodes(undirectedEdgesMap);
-
     const newFaceEdges = hEdges.map((e) => e.constructPair());
 
     // assigning the vertices to one another
@@ -235,8 +187,6 @@ class VolumetricFace {
   edges: HalfEdge[];
   neighbour?: VolumetricFace;
   cell?: VolumetricCell;
-  id: string;
-  name?: string;
 
   constructor(
     edges: HalfEdge[],
@@ -247,8 +197,6 @@ class VolumetricFace {
 
     this.neighbour = neighbour;
     this.cell = cell;
-
-    this.id = v4();
   }
 
   public setEdges = (edges: HalfEdge[]) => {
@@ -260,60 +208,16 @@ class VolumetricFace {
     return this.edges;
   }
 
-  public setNeigbour = (otherFace: VolumetricFace) => {
-    this.neighbour = otherFace;
-    otherFace.neighbour = this;
-  };
-
   public isClosed = (): boolean => this.edges.every((edge) => edge.halfEdgePair);
-
-  public getNakedEdges = (): HalfEdge[] =>
-    this.edges.filter((edge) => edge.isNaked());
-
-  public getCoveredEdges = (): HalfEdge[] =>
-    this.edges.filter((edge) => !edge.isNaked());
-
-  public getInteralNeighbours = (): VolumetricFace[] => {
-    const internalNeighbours = [];
-
-    this.edges.forEach((edge) => {
-      if (!edge.isNaked()) internalNeighbours.push(edge.halfEdgePair.face);
-    });
-
-    return internalNeighbours;
-  };
-
-  public constructNeighbourMap(
-    checkedEdges: Set<HalfEdge>,
-    facePairs: [VolumetricFace, VolumetricFace][]
-  ) {
-    for (const edge of this.edges) {
-      if (checkedEdges.has(edge)) continue;
-      checkedEdges.add(edge);
-      if (!edge.isNaked()) {
-        checkedEdges.add(edge.halfEdgePair);
-        facePairs.push([this, edge.halfEdgePair.face]);
-      }
-    }
-  }
 
   public vertexPolygon = (): VolumetricVertex[] =>
     this.edges.map((edge) => edge.vertex);
-
-  private idPolygon = (): string[] => this.vertexPolygon().map((v) => v.id);
 
   public getPolygon = (): IVector[] =>
     catmullPolygonN(
       this.edges.map((he) => [he.getA(), he.getB()]).flat(),
       3
     ).map(toIVector);
-
-  public getCenter = (): Vector3 => {
-    let center = new Vector3(0, 0, 0);
-
-    this.edges.forEach((edge) => (center = center.add(edge.vertex.position)));
-    return center.scale(1 / this.edges.length);
-  };
 
   public getNormal = (): Vector3 | undefined => {
     if (this.edges.length < 3) return;
@@ -328,10 +232,10 @@ class VolumetricFace {
     }
   };
 
-  public toTriangles = (): string[] => {
-    if (this.edges.length === 3) return this.idPolygon();
+  public toTriangles = (): VolumetricVertex[] => {
+    if (this.edges.length === 3) return this.vertexPolygon();
     if (this.edges.length === 4) {
-      const [a, b, c, d] = this.idPolygon();
+      const [a, b, c, d] = this.vertexPolygon();
       return [a, b, c, a, c, d];
     } else return [];
   };
@@ -367,37 +271,12 @@ class VolumetricFace {
 
     return newFaces;
   };
-
-  /**
-   * method that expands a face into a cell
-   * @param size
-   * @param mesh
-   * @returns
-   */
-  public toCell = (size: number, mesh?: VolumetricMesh): VolumetricCell => {
-    // potential scenarios
-    // 1. face creates a set of new faces -> extending the cell instead of creating an extra cell -> mutates the parent volumetric cell
-    // 2. face creates a set of new faces -> and create a new cell -> returns a new cell, stores the cell in this one
-    // Other function
-    // 3. face creates a set of new faces -> and create a new cell for this one and all the other faces of the volumetric cell
-    //    a. the volumetric cell is closed
-    //    b. the volumetric cell is not closed
-
-    // takes the faces halfedges
-
-    // construct new vertices for every vertex related to these halfEdges
-    // or constructs a bunch of vertices for the volumetric cell as a whole
-    const newFaces: VolumetricFace[] = [];
-
-    return new VolumetricCell(newFaces);
-  };
 }
 
 export class VolumetricCell {
   faces: VolumetricFace[];
   mesh?: VolumetricMesh;
   state: boolean;
-  id: string;
   geometricID?: number[];
 
   constructor(
@@ -411,55 +290,10 @@ export class VolumetricCell {
     this.state = state;
 
     this.geometricID = geometricID;
-
-    this.id = v4();
   }
-
-  public getNakedEdges = (): HalfEdge[] => {
-    const nakedEdges: HalfEdge[] = [];
-
-    this.faces.forEach((face) => nakedEdges.push(...face.getNakedEdges()));
-
-    return nakedEdges;
-  };
-
-  public getCoveredEdges = (): HalfEdge[] => {
-    const coveredEdges: HalfEdge[] = [];
-
-    this.faces.forEach((face) => coveredEdges.push(...face.getCoveredEdges()));
-
-    return coveredEdges;
-  };
 
   public getPolygons = (): IVector[][] => {
     return this.faces.map((face) => face.getPolygon());
-  };
-
-  public getDualGraph = (): [VolumetricFace, VolumetricFace][] => {
-    const facePairs: [VolumetricFace, VolumetricFace][] = [];
-    const checkedEdges = new Set<HalfEdge>();
-
-    this.faces.forEach((face) =>
-      face.constructNeighbourMap(checkedEdges, facePairs)
-    );
-
-    return facePairs;
-  };
-
-  public getDualGraphAsLines = (): [IVector, IVector][] => {
-    return this.getDualGraph().map((fs) => [
-      toIVector(fs[0].getCenter()),
-      toIVector(fs[1].getCenter()),
-    ]);
-  };
-
-  public expand = (
-    expansionL: number,
-    withNeighbours = false
-  ): VolumetricMesh => {
-    return new VolumetricMesh(
-      this.faces.map((face) => face.toCell(expansionL))
-    );
   };
 
   public static simplePlanarCell = (
@@ -588,14 +422,9 @@ export class VolumetricCell {
     return newCells;
   };
 
-  public toVolumetricMesh = (layerSize: number[] = [1]): VolumetricMesh => {
-    return new VolumetricMesh([this]);
-  };
-
   /** flat shaded: every triangle has its own vertices, with the normal of that triangle */
   public babylonMesh = (scene: Scene) => {
-    const vertices = new Map(this.getAllVertices().map((v) => [v.id, v.position]));
-    const corners = this.faces.flatMap((face) => face.toTriangles()).map((id) => vertices.get(id));
+    const corners = this.faces.flatMap((face) => face.toTriangles()).map((v) => v.position);
     const normals: number[] = [];
 
     for (let i = 0; i < corners.length; i += 3) {
@@ -618,27 +447,10 @@ export class VolumetricCell {
 
 export class VolumetricMesh {
   cells: VolumetricCell[];
-  id: string;
 
   constructor(cells: VolumetricCell[]) {
     this.cells = cells;
-
-    this.id = v4();
   }
 
-  public getNakedEdges = () => this.cells.map((c) => c.getNakedEdges()).flat();
-
-  public getDualGraphAsLines = () =>
-    this.cells.map((c) => c.getDualGraphAsLines()).flat();
-
   public getPolygons = () => this.cells.map((c) => c.getPolygons()).flat();
-
-  static voxel = (size: number) => {
-    // create one face
-    const simpleCell = VolumetricCell.simplePlanarCell(1, 1, size);
-    const voxelCell = simpleCell.extrudeUpwards([], size, true, false)[1];
-
-    voxelCell.getAllVertices().forEach((v) => v.clearOffspring());
-    return voxelCell;
-  };
 }

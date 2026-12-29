@@ -40,7 +40,7 @@ export interface Preview {
 }
 
 /** a path to add, or a surface to look at until the first path is there. Nothing is a moment to pause */
-export type Step = Vector3[] | Preview | undefined;
+type Step = Vector3[] | Preview | undefined;
 
 export interface Generator {
   id: string;
@@ -59,6 +59,10 @@ export interface Generator {
 
 // the built-in type, as its name is taken by the interface above
 type Steps<T> = globalThis.Generator<T, void, unknown>;
+
+/** the setting of this kind, for the kinds of which a shape has one at most */
+export const paramOf = <K extends Param['kind']>({ params }: Generator, kind: K) =>
+  params.find((p) => p.kind === kind) as Extract<Param, { kind: K }> | undefined;
 
 export const defaultValues = (generator: Generator): ParamValues =>
   Object.fromEntries(generator.params.map((p) => [p.id, p.value]));

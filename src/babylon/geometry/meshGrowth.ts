@@ -1,3 +1,5 @@
+import { dot } from './vectors';
+
 export interface Surface {
   /** x, y and z of all the points after each other */
   positions: ArrayLike<number>;
@@ -240,7 +242,6 @@ export class MeshGrowth {
     if (angle(bc, ca) + angle(ad, db) <= Math.PI + 0.05 || this.connected(previous(h), d)) return;
 
     // not across a fold, that would cut through it
-    const dot = (u: number[], v: number[]) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
     const before = this.normal(a, b, c);
     if (dot(before, this.normal(b, a, d)) <= 0) return;
     if (dot(before, this.normal(a, d, c)) <= 0 || dot(before, this.normal(d, b, c)) <= 0) return;
@@ -256,13 +257,32 @@ export class MeshGrowth {
     this.pair(next(g), outerBC);
   }
 
+  /** number of points around every point */
+  private countAround() {
+    const count = new Uint16Array(this.pointCount);
+    this.indices.forEach((a) => count[a]++);
+    return count;
+  }
+
+  /** adds up the values of the points around every point, or takes the average when `count` is given */
+  private sumAround(values: ArrayLike<number>, count?: Uint16Array) {
+    const { indices: f } = this;
+    const sum = new Float64Array(values.length);
+    for (let h = 0; h < f.length; h++) {
+      const parts = count ? count[f[h]] : 1;
+      for (let k = 0; k < 3; k++) sum[f[h] * 3 + k] += values[f[next(h)] * 3 + k] / parts;
+    }
+    return sum;
+  }
+
   private move() {
     const { positions: p, indices: f, twins } = this;
     const { edgeLength, reach, lift } = this.settings;
     const { boundary } = this.input;
     const n = this.pointCount;
     const force = new Float64Array(n * 3);
-    const middle = new Float64Array(n * 3);
+    const count = this.countAround();
+    const middle = this.sumAround(p, count);
 
     // the points around every point after each other, from `start[i]` to `start[i + 1]`
     const start = new Int32Array(n + 1);
@@ -274,8 +294,6 @@ export class MeshGrowth {
 
     for (let h = 0; h < f.length; h++) {
       const [a, b] = [f[h] * 3, f[next(h)] * 3];
-      const count = start[f[h] + 1] - start[f[h]];
-      for (let k = 0; k < 3; k++) middle[a + k] += p[b + k] / count;
       if (h > twins[h]) continue;
       const length = Math.max(1e-9, this.distance(f[h], f[next(h)]));
       const pull = (SPRING * (length - edgeLength)) / length;
@@ -289,12 +307,8 @@ export class MeshGrowth {
     // from every point to the middle of the ones around it, and the average of that around it: the
     // difference between the two is only large where the surface has a sharp bend
     const inwards = middle.map((v, i) => v - p[i]);
-    const inwardsAround = new Float64Array(n * 3);
+    const inwardsAround = this.sumAround(inwards, count);
     const normals = new Float64Array(n * 3);
-    for (let h = 0; h < f.length; h++) {
-      const count = start[f[h] + 1] - start[f[h]];
-      for (let k = 0; k < 3; k++) inwardsAround[f[h] * 3 + k] += inwards[f[next(h)] * 3 + k] / count;
-    }
     for (let h = 0; h < f.length; h += 3) {
       const normal = this.normal(f[h], f[h + 1], f[h + 2]);
       for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) normals[f[h + c] * 3 + k] += normal[k];
@@ -407,14 +421,10 @@ export class MeshGrowth {
 
   /** takes out the small bumps. Every second round pushes outwards again, so it does not shrink (Taubin smoothing) */
   smooth = (rounds: number) => {
-    const { positions: p, indices: f } = this;
+    const { positions: p } = this;
+    const count = this.countAround();
     for (let round = 0; round < rounds * 2; round++) {
-      const sum = new Float64Array(p.length);
-      const count = new Uint16Array(this.pointCount);
-      for (let h = 0; h < f.length; h++) {
-        count[f[h]]++;
-        for (let k = 0; k < 3; k++) sum[f[h] * 3 + k] += p[f[next(h)] * 3 + k];
-      }
+      const sum = this.sumAround(p);
       const strength = round % 2 === 0 ? 0.5 : -0.53;
       for (let i = 0; i < p.length; i++) p[i] += (sum[i] / count[(i / 3) | 0] - p[i]) * strength;
       this.stayInside();
@@ -425,12 +435,8 @@ export class MeshGrowth {
   subdivided(): Surface {
     const { positions: p, indices: f, twins } = this;
     const n = this.pointCount;
-    const sum = new Float64Array(n * 3);
-    const count = new Uint16Array(n);
-    for (let h = 0; h < f.length; h++) {
-      count[f[h]]++;
-      for (let k = 0; k < 3; k++) sum[f[h] * 3 + k] += p[f[next(h)] * 3 + k];
-    }
+    const sum = this.sumAround(p);
+    const count = this.countAround();
     const positions: number[] = [];
     for (let i = 0; i < n * 3; i++) {
       const around = count[(i / 3) | 0];

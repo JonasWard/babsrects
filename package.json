@@ -2,7 +2,10 @@
   "name": "babsrects",
   "version": "0.1.0",
   "private": true,
-  "sideEffects": ["*.css", "./src/App.tsx"],
+  "sideEffects": [
+    "*.css",
+    "./src/App.tsx"
+  ],
   "homepage": "https://jonasward.github.io/babsrects",
   "dependencies": {
     "@babylonjs/core": "^9.40.0",
@@ -16,8 +19,7 @@
     "radix-ui": "^1.10.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tailwind-merge": "^3.7.3",
-    "uuid": "^8.3.2"
+    "tailwind-merge": "^3.7.3"
   },
   "scripts": {
     "build": "webpack --mode production",
@@ -41,7 +43,6 @@
   },
   "devDependencies": {
     "@tailwindcss/webpack": "^4.3.5",
-    "@types/uuid": "^8",
     "css-loader": "^6.7.1",
     "gh-pages": "^6",
     "html-webpack-plugin": "^5.5.0",

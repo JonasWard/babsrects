@@ -13,7 +13,7 @@ import type { Stage, Surface } from '../babylon/geometry/meshGrowth';
 import type { Light } from '../babylon/geometry/treeGrowth';
 import type { ArSession, ArStatus } from '../babylon/webAR';
 import { DATASETS, readingCount, sliceReadings } from '../data';
-import { defaultValues, Generator, GENERATORS, ParamValue, ParamValues, Preview } from '../generators';
+import { defaultValues, Generator, GENERATORS, ParamValue, ParamValues, paramOf, Preview } from '../generators';
 import { growthSteps } from '../generators/stages';
 import ArOverlay from './ArOverlay';
 import Drawer from './Drawer';
@@ -112,9 +112,9 @@ const Workspace: React.FC = () => {
     return () => clearTimeout(handle);
   }, [wanted]);
 
-  const lightsParam = generator.params.find((p) => p.kind === 'lights');
+  const lightsParam = paramOf(generator, 'lights');
   const lights = lightsParam && (values[lightsParam.id] as Light[]);
-  const stagesParam = generator.params.find((p) => p.kind === 'stages');
+  const stagesParam = paramOf(generator, 'stages');
   const stages = stagesParam && (values[stagesParam.id] as Stage[]);
   /** the light or the stage that is being changed */
   const [chosen, setChosen] = React.useState(0);
@@ -123,7 +123,7 @@ const Workspace: React.FC = () => {
   const [step, setStep] = React.useState(0);
   const [pictures, setPictures] = React.useState<string[]>([]);
   const around = React.useMemo(
-    () => (lightsParam?.kind === 'lights' ? lightsParam.around(values) : undefined),
+    () => lightsParam?.around(values),
     [lightsParam, values]
   );
 
@@ -184,8 +184,7 @@ const Workspace: React.FC = () => {
       try {
         setError(undefined);
         setProgress(undefined);
-        const lit = generator.params.find((p) => p.kind === 'lights');
-        scene.room = lit?.kind === 'lights' ? lit.around(values) : undefined;
+        scene.room = paramOf(generator, 'lights')?.around(values);
         if (generator.build) {
           scene.show(generator.build(values, readings));
           setStats(scene.stats);
@@ -201,7 +200,7 @@ const Workspace: React.FC = () => {
         moments.current = [];
         setPictures([]);
         setStep(0);
-        const staged = generator.params.find((p) => p.kind === 'stages');
+        const staged = paramOf(generator, 'stages');
         const interval = staged ? Math.ceil(growthSteps(values[staged.id] as Stage[]) / MOMENTS) : 0;
         const remember = ({ preview, step, ended }: Preview) => {
           if (step === undefined) return;

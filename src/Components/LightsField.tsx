@@ -5,6 +5,7 @@ import * as React from 'react';
 import type { Light } from '../babylon/geometry/treeGrowth';
 import { LIGHT_PRESETS, lightName, MIN_HEIGHT, nudge, oneMore } from '../generators/lights';
 import { followPointer } from './followPointer';
+import Presets from './Presets';
 
 interface LightsFieldProps {
   lights: Light[];
@@ -75,22 +76,14 @@ const LightsField: React.FC<LightsFieldProps> = ({ lights, onChange, chosen, onC
     onChoose(lights.length);
   };
   const presets = (
-    <div className='presets'>
-      {LIGHT_PRESETS.map((p) => (
-        <Button
-          key={p.label}
-          variant='outline'
-          size='xs'
-          aria-pressed={lights === p.lights}
-          onClick={() => {
-            onChange(p.lights);
-            onChoose(0);
-          }}
-        >
-          {p.label}
-        </Button>
-      ))}
-    </div>
+    <Presets
+      presets={LIGHT_PRESETS}
+      current={lights}
+      onPick={(v) => {
+        onChange(v);
+        onChoose(0);
+      }}
+    />
   );
   const strength = (light: Light, index: number) => (
     <Slider

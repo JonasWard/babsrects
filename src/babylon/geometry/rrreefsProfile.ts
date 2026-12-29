@@ -15,7 +15,6 @@ export const profile = (l: number, r: number, spacing: number = 5., h = 0.) => {
     const cPtB = new Vector3(l * .5, 0,);
 
     const dirX = new Vector3(r, 0, 0);
-    const dirY = new Vector3(0, r, 0);
     
     const pts = [cPtB.add(dirX).add(hVec)];
 

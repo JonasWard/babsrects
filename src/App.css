@@ -96,9 +96,10 @@ main .ar-button { position: absolute; right: 12px; bottom: 12px; }
 .settings .lights h3 { border: 0; margin: 0; padding: 0; }
 .settings .lights header { margin-bottom: 6px; }
 .lights header span, .light-strength span, .lights p { color: var(--ink-soft); }
-.presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-.presets button { height: 30px; }
-.compact .presets { grid-template-columns: repeat(4, auto); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.lights .presets { display: grid; grid-template-columns: repeat(2, 1fr); }
+.lights .presets button { height: 30px; }
+.lights.compact .presets { grid-template-columns: repeat(4, auto); }
 button[aria-pressed='true'][data-slot='button'] { background: var(--accent-wash); border-color: var(--accent); color: #96391c; }
 .lights ul { list-style: none; margin: 8px -8px; padding: 0; }
 .light { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-radius: 8px; }
@@ -123,15 +124,15 @@ button[aria-pressed='true'][data-slot='button'] { background: var(--accent-wash)
 .light-tabs button { flex: none; }
 .light-buttons { display: flex; gap: 8px; }
 .light-buttons button { flex: 1; }
-.compact button[data-slot='button'] { height: 44px; }
-.compact .presets button { padding: 0 4px; }
+.compact button[data-slot='button'], .lights.compact .presets button { height: 44px; }
+.lights.compact .presets button { padding: 0 4px; }
 .settings .note { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: #96391c; font-weight: 600; }
 .settings .note.good { color: #20603f; }
 .note svg { width: 16px; height: 16px; }
 
 /* stages of a growth, on a timeline below the 3D view */
 .stages header { display: flex; align-items: center; gap: 6px 10px; }
-.stage-presets { display: flex; flex-wrap: wrap; flex: 1; gap: 6px; }
+.stages .presets { flex: 1; }
 .stages header button { height: 28px; font-size: 13px; }
 .stage-blocks { display: flex; gap: 4px; margin-top: 10px; }
 .stage-blocks button { flex: 1 1 0; min-width: 96px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 3px solid transparent; border-radius: 8px; background: #1b3d46; color: #fff; text-align: left; overflow: hidden; cursor: pointer; }
@@ -151,8 +152,8 @@ button[aria-pressed='true'][data-slot='button'] { background: var(--accent-wash)
 .stages.compact { margin-bottom: 18px; }
 .stages.compact h2 { display: none; }
 .stages.compact header { flex-direction: column; align-items: stretch; }
-.compact .stage-presets { flex-wrap: nowrap; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
-.compact .stage-presets button { flex: none; }
+.stages.compact .presets { flex-wrap: nowrap; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.stages.compact .presets button { flex: none; }
 .stages.compact header button { height: 44px; padding: 0 12px; }
 .compact .stage-blocks { flex-direction: column; }
 .compact .stage-blocks button { flex: none; padding: 3px 12px 3px 6px; }

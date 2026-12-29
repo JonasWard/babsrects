@@ -3,6 +3,7 @@ import { Slider } from '@/Components/ui/slider';
 import * as React from 'react';
 import type { Stage } from '../babylon/geometry/meshGrowth';
 import { growthSteps, MAX_STAGES, PLACES, STAGE_PRESETS } from '../generators/stages';
+import Presets from './Presets';
 
 interface StageTimelineProps {
   stages: Stage[];
@@ -33,22 +34,14 @@ const StageTimeline: React.FC<StageTimelineProps> = (props) => {
     <section className={compact ? 'stages compact' : 'stages'} aria-label='Stages'>
       <header>
         <h2>Stages</h2>
-        <div className='stage-presets'>
-          {STAGE_PRESETS.map((p) => (
-            <Button
-              key={p.label}
-              variant='outline'
-              size='xs'
-              aria-pressed={stages === p.stages}
-              onClick={() => {
-                onChange(p.stages);
-                onChoose(p.stages.length - 1);
-              }}
-            >
-              {p.label}
-            </Button>
-          ))}
-        </div>
+        <Presets
+          presets={STAGE_PRESETS}
+          current={stages}
+          onPick={(v) => {
+            onChange(v);
+            onChoose(v.length - 1);
+          }}
+        />
         {stages.length < MAX_STAGES && (
           <Button variant='outline' size='xs' onClick={add}>
             Add stage
