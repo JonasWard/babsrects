@@ -7,9 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { sdGyroid } from './babylon/geometry/distanceFunctions';
 import { createHelicalCurve } from './babylon/geometry/directedCurve';
 import { ParallelTransportMesh } from './babylon/geometry/parallelTransportFrames';
-import { MeshGrowth } from './babylon/geometry/meshGrowth';
+import { MeshGrowth, Stage } from './babylon/geometry/meshGrowth';
 import { offsetPolyline } from './babylon/geometry/postProcessing';
-import { loopsAt, sliceMesh } from './babylon/geometry/slicing';
+import { loopsAt, sliceBranches, sliceMesh } from './babylon/geometry/slicing';
+import { Light, SELF_SUPPORTING_ANGLE, TreeGrowth, TreeInput } from './babylon/geometry/treeGrowth';
 import { HalfEdge, VolumetricCell } from './babylon/geometry/volumetricMesh';
 import { boundingBox, createGcode, DEFAULT_GCODE_SETTINGS, parseGcode } from './babylon/production/gcode';
 import { bake } from './babylon/production/bake';
@@ -19,6 +20,7 @@ import { createUSDZ, directionToUV, uvToDirection } from './babylon/production/u
 import { DATASETS } from './data';
 import { defaultValues, GENERATORS } from './generators';
 import { seededRandom } from './generators/random';
+import { growthSteps, PLACES, STAGE_PRESETS } from './generators/stages';
 import { laplacianSmoothing, resample } from './shapeGen/dataHandling';
 import { catmullPolylineN, tweeningZ } from './shapeGen/postProcessing';
 
@@ -218,18 +220,26 @@ describe('growth settings', () => {
 });
 
 describe('growing surfaces', () => {
-  const input = { radius: 20, boundary: 45, edgeLength: 5, rate: 0.03, repulsion: 0.6, stiffness: 0.6 };
-  const grown = (seed: number) => {
-    const surface = new MeshGrowth({ ...input, random: seededRandom(seed) });
-    for (let i = 0; i < 60; i++) surface.grow();
+  const BOUNDARY = 45;
+  const grown = (seed: number, stages: Stage[] = [{ place: 'everywhere', length: 50, strength: 0.6, fold: 13 }]) => {
+    const surface = new MeshGrowth({ radius: 20, boundary: BOUNDARY, stages, random: seededRandom(seed) });
+    const counts = [surface.pointCount];
+    for (let i = 0; i < growthSteps(stages); i++) if (surface.grow() !== undefined) counts.push(surface.pointCount);
     surface.smooth(5);
-    return surface;
+    return Object.assign(surface, { counts });
   };
   const surface = grown(1);
 
-  it('stays closed, above the bed and inside of the boundary', () => {
-    const { positions: p, indices: f, twins, pointCount } = surface;
-    expect(pointCount).toBeGreaterThan(1500);
+  it.each<[string, Stage[]]>([
+    ...PLACES.map(({ id }): [string, Stage[]] => [id, [{ place: id, length: 45, strength: 0.7, fold: 13 }]]),
+    ...STAGE_PRESETS.map(({ label, value }): [string, Stage[]] => [
+      label,
+      value.map((s) => ({ ...s, length: Math.round(s.length / 2), fold: s.fold * 1.3 })),
+    ]),
+  ])('stays closed, above the bed and inside of the boundary: %s', (_, stages) => {
+    const { positions: p, indices: f, twins, pointCount, counts } = grown(1, stages);
+    // every stage adds something
+    counts.slice(1).forEach((n, i) => expect(n).toBeGreaterThan(counts[i] * 1.2));
     f.forEach((a, h) => {
       const twin = twins[h];
       expect(twins[twin]).toBe(h);
@@ -239,7 +249,7 @@ describe('growing surfaces', () => {
     expect(pointCount - f.length / 2 + f.length / 3).toBe(2);
     for (let i = 0; i < p.length; i += 3) {
       expect(p[i + 2]).toBeGreaterThanOrEqual(0);
-      expect(Math.hypot(p[i], p[i + 1], p[i + 2] - 45 * 0.92)).toBeLessThan(45.001);
+      expect(Math.hypot(p[i], p[i + 1], p[i + 2] - BOUNDARY * 0.92)).toBeLessThan(BOUNDARY + 0.001);
     }
   });
   it('gives the same shape for the same seed', () => {
@@ -247,7 +257,9 @@ describe('growing surfaces', () => {
     expect(grown(2).positions).not.toEqual(surface.positions);
   });
   it('is cut into closed loops, from the bottom up', () => {
-    const layers = [...sliceMesh(surface.positions, surface.indices, 2)];
+    const { positions, indices } = surface.subdivided();
+    expect(indices.length).toBe(surface.indices.length * 4);
+    const layers = [...sliceMesh(positions, indices, 2)];
     const loops = layers.flat();
     expect(loops.length).toBeGreaterThan(layers.length);
     loops.forEach((loop) => expect(loop[0].equals(loop[loop.length - 1])).toBe(true));
@@ -284,6 +296,73 @@ describe('growing surfaces', () => {
       })
     );
     expect(crossings).toBeLessThan(loops.flat().length / 1000);
+  });
+});
+
+describe('trees', () => {
+  const light = (azimuth: number, height: number, strength = 1): Light => ({ azimuth, height, strength });
+  const plant = (settings: Partial<TreeInput> = {}, seed = 1) => {
+    const tree = new TreeGrowth({
+      lights: [light(0, 35)], angle: SELF_SUPPORTING_ANGLE, crown: 60, trunk: 20, density: 400, twig: 3, gnarliness: 0,
+      random: seededRandom(seed), ...settings,
+    });
+    while (tree.grow());
+    return tree.pieces();
+  };
+  const LAYER = 1.6;
+  const contains = (loop: Vector3[], p: Vector3) =>
+    loop.slice(1).reduce((inside, b, i) => {
+      const a = loop[i];
+      return a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? !inside : inside;
+    }, false);
+  /** loops without anything of the layer before below them */
+  const startingInMidAir = (layers: Vector3[][][]) =>
+    layers.slice(1).flatMap((loops, i) =>
+      loops.filter((loop) => !loop.some((p) =>
+        layers[i].some((below) => contains(below, p) || below.some((v) => Math.hypot(v.x - p.x, v.y - p.y) < LAYER * 1.15))
+      ))
+    );
+
+  it.each([
+    [[light(0, 5, 1.2)]],
+    [[light(200, 35), light(20, 60, 0.4)]],
+    [[light(0, 20), light(120, 20), light(240, 20)]],
+    [[0, 45, 90, 135, 180, 225, 270, 315].map((a, i) => light(a, 8 + i * 10, 0.3 + i * 0.1))],
+  ])('stands on its own with the lights %#', (lights) => {
+    [1, 2].forEach((seed) => {
+      const layers = [...sliceBranches(plant({ lights, gnarliness: seed === 1 ? 0 : 0.6 }, seed), LAYER)];
+      layers.flat().forEach((loop) => expect(loop[0].equals(loop[loop.length - 1])).toBe(true));
+      expect(layers.flat().length).toBeGreaterThan(layers.length);
+      expect(startingInMidAir(layers)).toHaveLength(0);
+    });
+  });
+  it('has no branch that is flatter than allowed', () => {
+    [20, 43, 60].forEach((angle) =>
+      plant({ angle, trunk: 10, gnarliness: 0.5 }).slice(15).forEach(({ from, to }) => {
+        const length = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        expect((to[2] - from[2]) / length).toBeGreaterThanOrEqual(Math.sin((angle * Math.PI) / 180) - 1e-6);
+      })
+    );
+  });
+  it('grows towards the light, and more where there is more', () => {
+    const middle = (pieces: ReturnType<typeof plant>) => pieces.reduce((sum, p) => sum + p.to[0], 0) / pieces.length;
+    expect(middle(plant())).toBeGreaterThan(5);
+    expect(middle(plant({ lights: [light(180, 35)] }))).toBeLessThan(-5);
+    expect(middle(plant({ lights: [light(0, 35), light(180, 35, 0.4)] }))).toBeGreaterThan(2);
+  });
+  it('gives the same tree for the same seed, and one without light too', () => {
+    expect(plant()).toEqual(plant());
+    expect(plant({}, 2)).not.toEqual(plant());
+    expect(plant({ lights: [] }).length).toBeGreaterThan(50);
+  });
+  it.each(['angle', 'crown', 'trunk', 'density', 'twig', 'gnarliness', 'layerHeight'])('gives a shape at both ends of %s', (id) => {
+    const param = GENERATORS.find((g) => g.id === 'tree').params.find((p) => p.id === id);
+    if (param.kind !== 'number') throw new Error();
+    [param.min, param.max].forEach((v) => {
+      const points = run('tree', { [id]: v }).paths.flat();
+      expect(points.length).toBeGreaterThan(500);
+      expect(points.every((p) => Number.isFinite(p.x + p.y + p.z) && p.z > 0)).toBe(true);
+    });
   });
 });
 

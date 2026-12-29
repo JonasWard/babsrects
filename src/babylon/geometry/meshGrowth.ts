@@ -1,8 +1,24 @@
+import { dot } from './vectors';
+
 export interface Surface {
   /** x, y and z of all the points after each other */
-  positions: number[];
+  positions: ArrayLike<number>;
   /** three points per triangle, counter clockwise when seen from the outside */
-  indices: number[];
+  indices: ArrayLike<number>;
+}
+
+export type Place = 'everywhere' | 'tips' | 'patches' | 'top';
+
+/** a part of the growth with its own character */
+export interface Stage {
+  /** where new points appear */
+  place: Place;
+  /** number of steps */
+  length: number;
+  /** 0 to 1 */
+  strength: number;
+  /** how far folds stay away from each other, in mm */
+  fold: number;
 }
 
 interface MeshGrowthInput {
@@ -10,19 +26,35 @@ interface MeshGrowthInput {
   radius: number;
   /** radius of the sphere it stays in */
   boundary: number;
-  /** length the edges try to have */
-  edgeLength: number;
-  /** chance per edge and per step to be split */
-  rate: number;
-  repulsion: number;
-  stiffness: number;
+  stages: Stage[];
   random: () => number;
 }
 
+/** what a stage comes down to in every step */
+interface Settings {
+  /** length the edges try to have */
+  edgeLength: number;
+  /** points closer than this push each other away */
+  reach: number;
+  /** chance per edge to be split */
+  rate: number;
+  /** how much tips are drawn upwards */
+  lift: number;
+  /** share of every place in where it grows */
+  places: Record<Place, number>;
+}
+
 /** no new points above this number, it would only get slower */
-const MAX_POINTS = 12000;
-/** points closer to each other than this number of edges push */
-const REACH = 2.2;
+const MAX_POINTS = 20000;
+/** the triangles are this much smaller than the folds */
+const EDGES_PER_FOLD = 2.9;
+/** steps in which a stage turns into the next one */
+const BLENDING_STEPS = 15;
+const REPULSION = 0.45;
+/** pulls points to the middle of the ones around them */
+const STIFFNESS = 0.4;
+/** takes out sharp bends, without pulling folds flat like the stiffness does */
+const BENDING = 0.4;
 const SPRING = 0.25;
 /** of an edge, per step: small enough for folds to notice each other before they touch */
 const MAX_MOVE = 0.2;
@@ -33,7 +65,7 @@ const next = (h: number) => (h % 3 === 2 ? h - 2 : h + 1);
 const previous = (h: number) => (h % 3 === 0 ? h + 2 : h - 1);
 
 /** a sphere of triangles that are all about the same size */
-const icosphere = (radius: number, edgeLength: number): Surface => {
+const icosphere = (radius: number, edgeLength: number) => {
   const t = (1 + Math.sqrt(5)) / 2;
   let points = [
     [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t],
@@ -77,17 +109,72 @@ const icosphere = (radius: number, edgeLength: number): Surface => {
 export class MeshGrowth {
   positions: number[];
   indices: number[];
+  /** how much every point sticks out, in edge lengths */
+  private tips = new Float64Array(0);
+  private settings: Settings;
+  private stage = 0;
+  private stepOfStage = 0;
+  /** where the patches are */
+  private shift: number[];
   /** the other half of every edge */
   readonly twins: number[] = [];
 
   constructor(private input: MeshGrowthInput) {
-    const { positions, indices } = icosphere(input.radius, input.edgeLength);
+    const { positions, indices } = icosphere(input.radius, input.stages[0].fold / EDGES_PER_FOLD);
     this.positions = positions.map((v, i) => (i % 3 === 2 ? Math.max(0, v + input.radius * STANDING) : v));
     this.indices = indices;
+
+    this.settings = this.settingsOf(input.stages[0]);
+    this.shift = [0, 1, 2].map(() => input.random() * 100);
 
     const edges = new Map<string, number>();
     indices.forEach((a, h) => edges.set(`${a}-${indices[next(h)]}`, h));
     indices.forEach((a, h) => this.twins.push(edges.get(`${indices[next(h)]}-${a}`)));
+  }
+
+  private settingsOf({ place, strength, fold }: Stage): Settings {
+    const places = { everywhere: 0, tips: 0, patches: 0, top: 0, [place]: 1 };
+    return { edgeLength: fold / EDGES_PER_FOLD, reach: fold, rate: strength * 0.05, lift: place === 'tips' ? 0.12 : 0, places };
+  }
+
+  /** every stage gets its own part of the points, or the first one would use them all */
+  private get pointLimit() {
+    const needs = this.input.stages.map((s) => (s.length * s.strength) / s.fold ** 2);
+    const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
+    return (MAX_POINTS * sum(needs.slice(0, this.stage + 1))) / sum(needs);
+  }
+
+  /** the settings of this step, on their way from the previous stage to the current one */
+  private blend() {
+    const { stages } = this.input;
+    const now = this.settingsOf(stages[this.stage]);
+    const before = this.settingsOf(stages[Math.max(0, this.stage - 1)]);
+    const t = Math.min(1, (this.stepOfStage + 1) / Math.min(BLENDING_STEPS, stages[this.stage].length));
+    const mix = (a: number, b: number) => a + (b - a) * t;
+    this.settings = {
+      edgeLength: mix(before.edgeLength, now.edgeLength),
+      reach: mix(before.reach, now.reach),
+      rate: mix(before.rate, now.rate),
+      lift: mix(before.lift, now.lift),
+      places: Object.fromEntries(
+        Object.keys(now.places).map((k) => [k, mix(before.places[k as Place], now.places[k as Place])])
+      ) as Record<Place, number>,
+    };
+  }
+
+  /** how much more than average it grows at a point */
+  private appetite(i: number, height: number) {
+    const { places } = this.settings;
+    const p = this.positions;
+    let sum = places.everywhere;
+    if (places.tips > 0) sum += places.tips * Math.min(6, Math.max(0.05, 1 + 8 * (this.tips[i] ?? 0)));
+    if (places.patches > 0) {
+      const [x, y, z] = [0, 1, 2].map((k) => p[i * 3 + k] * 0.06 + this.shift[k]);
+      const wave = Math.sin(x) * Math.cos(y) + Math.sin(y) * Math.cos(z) + Math.sin(z) * Math.cos(x);
+      sum += places.patches * (wave > 0.3 ? 3 : 0.05);
+    }
+    if (places.top > 0) sum += places.top * Math.max(0, (p[i * 3 + 2] / height - 0.35) * 4);
+    return sum;
   }
 
   get pointCount() {
@@ -155,7 +242,6 @@ export class MeshGrowth {
     if (angle(bc, ca) + angle(ad, db) <= Math.PI + 0.05 || this.connected(previous(h), d)) return;
 
     // not across a fold, that would cut through it
-    const dot = (u: number[], v: number[]) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
     const before = this.normal(a, b, c);
     if (dot(before, this.normal(b, a, d)) <= 0) return;
     if (dot(before, this.normal(a, d, c)) <= 0 || dot(before, this.normal(d, b, c)) <= 0) return;
@@ -171,12 +257,32 @@ export class MeshGrowth {
     this.pair(next(g), outerBC);
   }
 
+  /** number of points around every point */
+  private countAround() {
+    const count = new Uint16Array(this.pointCount);
+    this.indices.forEach((a) => count[a]++);
+    return count;
+  }
+
+  /** adds up the values of the points around every point, or takes the average when `count` is given */
+  private sumAround(values: ArrayLike<number>, count?: Uint16Array) {
+    const { indices: f } = this;
+    const sum = new Float64Array(values.length);
+    for (let h = 0; h < f.length; h++) {
+      const parts = count ? count[f[h]] : 1;
+      for (let k = 0; k < 3; k++) sum[f[h] * 3 + k] += values[f[next(h)] * 3 + k] / parts;
+    }
+    return sum;
+  }
+
   private move() {
     const { positions: p, indices: f, twins } = this;
-    const { edgeLength, repulsion, stiffness, boundary } = this.input;
+    const { edgeLength, reach, lift } = this.settings;
+    const { boundary } = this.input;
     const n = this.pointCount;
     const force = new Float64Array(n * 3);
-    const middle = new Float64Array(n * 3);
+    const count = this.countAround();
+    const middle = this.sumAround(p, count);
 
     // the points around every point after each other, from `start[i]` to `start[i + 1]`
     const start = new Int32Array(n + 1);
@@ -188,8 +294,6 @@ export class MeshGrowth {
 
     for (let h = 0; h < f.length; h++) {
       const [a, b] = [f[h] * 3, f[next(h)] * 3];
-      const count = start[f[h] + 1] - start[f[h]];
-      for (let k = 0; k < 3; k++) middle[a + k] += p[b + k] / count;
       if (h > twins[h]) continue;
       const length = Math.max(1e-9, this.distance(f[h], f[next(h)]));
       const pull = (SPRING * (length - edgeLength)) / length;
@@ -199,10 +303,27 @@ export class MeshGrowth {
         force[b + k] -= v;
       }
     }
-    for (let i = 0; i < n * 3; i++) force[i] += (middle[i] - p[i]) * stiffness;
+
+    // from every point to the middle of the ones around it, and the average of that around it: the
+    // difference between the two is only large where the surface has a sharp bend
+    const inwards = middle.map((v, i) => v - p[i]);
+    const inwardsAround = this.sumAround(inwards, count);
+    const normals = new Float64Array(n * 3);
+    for (let h = 0; h < f.length; h += 3) {
+      const normal = this.normal(f[h], f[h + 1], f[h + 2]);
+      for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) normals[f[h + c] * 3 + k] += normal[k];
+    }
+    this.tips = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const length = Math.hypot(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]) || 1;
+      for (let j = i * 3; j < i * 3 + 3; j++) {
+        this.tips[i] -= ((inwards[j] + inwardsAround[j]) * normals[j]) / length / edgeLength;
+        force[j] += inwards[j] * STIFFNESS + (inwards[j] - inwardsAround[j]) * BENDING;
+      }
+      force[i * 3 + 2] += lift * edgeLength * Math.max(0, this.tips[i]) * 4;
+    }
 
     // points in cubes as large as the reach, so only the ones close by have to be looked at
-    const reach = edgeLength * REACH;
     const size = Math.ceil((2 * boundary) / reach) + 4;
     const heads = new Int32Array(size * size * size).fill(-1);
     const following = new Int32Array(n);
@@ -230,7 +351,7 @@ export class MeshGrowth {
               for (let k = start[i]; k < start[i + 1] && !connected; k++) connected = around[k] === j;
               if (connected) continue;
               const length = Math.sqrt(squared);
-              const push = (repulsion * edgeLength * (1 - length / reach) ** 2) / length;
+              const push = (REPULSION * edgeLength * (1 - length / reach) ** 2) / length;
               force[i * 3] += x * push;
               force[i * 3 + 1] += y * push;
               force[i * 3 + 2] += z * push;
@@ -264,35 +385,79 @@ export class MeshGrowth {
   }
 
   private step(rate: number) {
-    const { edgeLength, random } = this.input;
-    const { indices: f, twins } = this;
-    for (let h = 0, end = f.length; h < end && this.pointCount < MAX_POINTS; h++) {
+    const { random } = this.input;
+    const { edgeLength } = this.settings;
+    const { indices: f, twins, positions: p } = this;
+    const limit = this.pointLimit;
+    let height = 1;
+    for (let i = 2; i < p.length; i += 3) height = Math.max(height, p[i]);
+
+    for (let h = 0, end = f.length; h < end && this.pointCount < limit; h++) {
       if (h > twins[h]) continue;
       const length = this.distance(f[h], f[next(h)]);
-      if (length > edgeLength * 1.5 || (length > edgeLength * 0.75 && random() < rate)) this.split(h);
+      if (length > edgeLength * 1.5 || (length > edgeLength * 0.75 && random() < rate * this.appetite(f[h], height)))
+        this.split(h);
     }
     for (let h = 0; h < f.length; h++) if (h < twins[h]) this.flip(h);
     this.move();
   }
 
-  grow = () => this.step(this.input.rate);
+  /** number of the stage that ended with this step, if any */
+  grow = (): number | undefined => {
+    this.blend();
+    this.step(this.settings.rate);
+    this.stepOfStage++;
+    if (this.stepOfStage < this.input.stages[this.stage].length) return undefined;
+    const ended = this.stage;
+    if (this.stage < this.input.stages.length - 1) {
+      this.stage++;
+      this.stepOfStage = 0;
+    }
+    return ended;
+  };
 
   /** lets the folds settle, without new points */
   relax = () => this.step(0);
 
   /** takes out the small bumps. Every second round pushes outwards again, so it does not shrink (Taubin smoothing) */
   smooth = (rounds: number) => {
-    const { positions: p, indices: f } = this;
+    const { positions: p } = this;
+    const count = this.countAround();
     for (let round = 0; round < rounds * 2; round++) {
-      const sum = new Float64Array(p.length);
-      const count = new Uint16Array(this.pointCount);
-      for (let h = 0; h < f.length; h++) {
-        count[f[h]]++;
-        for (let k = 0; k < 3; k++) sum[f[h] * 3 + k] += p[f[next(h)] * 3 + k];
-      }
+      const sum = this.sumAround(p);
       const strength = round % 2 === 0 ? 0.5 : -0.53;
       for (let i = 0; i < p.length; i++) p[i] += (sum[i] / count[(i / 3) | 0] - p[i]) * strength;
       this.stayInside();
     }
   };
+
+  /** the same surface with four times as many triangles, rounded where they meet (Loop subdivision) */
+  subdivided(): Surface {
+    const { positions: p, indices: f, twins } = this;
+    const n = this.pointCount;
+    const sum = this.sumAround(p);
+    const count = this.countAround();
+    const positions: number[] = [];
+    for (let i = 0; i < n * 3; i++) {
+      const around = count[(i / 3) | 0];
+      const weight = around === 3 ? 3 / 16 : 3 / (8 * around);
+      positions.push(p[i] * (1 - around * weight) + sum[i] * weight);
+    }
+
+    const middles = new Int32Array(f.length);
+    for (let h = 0; h < f.length; h++) {
+      const g = twins[h];
+      if (h > g) continue;
+      middles[h] = middles[g] = positions.length / 3;
+      const [a, b, c, d] = [f[h], f[g], f[previous(h)], f[previous(g)]].map((i) => i * 3);
+      for (let k = 0; k < 3; k++) positions.push(0.375 * (p[a + k] + p[b + k]) + 0.125 * (p[c + k] + p[d + k]));
+    }
+    const indices: number[] = [];
+    for (let h = 0; h < f.length; h += 3) {
+      const [a, b, c] = [f[h], f[h + 1], f[h + 2]];
+      const [x, y, z] = [middles[h], middles[h + 1], middles[h + 2]];
+      indices.push(a, x, z, b, y, x, c, z, y, x, y, z);
+    }
+    return { positions, indices };
+  }
 }

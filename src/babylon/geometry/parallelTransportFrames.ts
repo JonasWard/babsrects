@@ -1,9 +1,9 @@
 import { Material } from '@babylonjs/core/Materials/material.pure';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
-import { Buffer } from '@babylonjs/core/Buffers/buffer.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Scene } from '@babylonjs/core/scene.pure';
+import { setShaderAttributes } from './shaderAttributes';
 
 /** points on top of each other have no direction, and so no frame either */
 export const withoutDuplicates = (points: Vector3[]): Vector3[] =>
@@ -41,9 +41,7 @@ export class ParallelTransportMesh extends Mesh {
     vertexData.applyToMesh(this);
 
     // for the shaders: which way to move, and how far along the path
-    const engine = scene.getEngine();
-    this.setVerticesBuffer(new Buffer(engine, directionA, false, 3).createVertexBuffer('directionA', 0, 3));
-    this.setVerticesBuffer(new Buffer(engine, patternUV, false, 2).createVertexBuffer('patternUV', 0, 2));
+    setShaderAttributes(this, directionA, patternUV);
 
     if (material) {
       this.material = material;

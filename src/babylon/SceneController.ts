@@ -5,17 +5,18 @@ import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.pure';
 import { Material } from '@babylonjs/core/Materials/material.pure';
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.pure';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.pure';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.pure';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.pure';
 import { LinesMesh } from '@babylonjs/core/Meshes/linesMesh.pure';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.pure';
 import { Scene } from '@babylonjs/core/scene.pure';
 import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.pure';
-import type { Shape } from '../generators/types';
+import type { Shape, Surroundings } from '../generators/types';
 import type { Surface } from './geometry/meshGrowth';
 import { ParallelTransportMesh, withoutDuplicates } from './geometry/parallelTransportFrames';
+import { setShaderAttributes } from './geometry/shaderAttributes';
 import { createMaterial, MaterialId } from './materials';
 import { registerBabylon } from './register';
 import { bake, BakedMesh, normalize, smoothNormals, SourceMesh } from './production/bake';
@@ -48,6 +49,8 @@ export class SceneController {
   private meshes: Mesh[] = [];
   /** a surface that is still growing, only to look at */
   private preview?: Mesh;
+  /** an earlier moment of the growth, shown instead of the shape itself */
+  private moment?: Mesh;
   private material?: Material;
   private look: { id: MaterialId; color: string } = { id: 'plain', color: '#ffffff' };
   private sky: HemisphericLight;
@@ -67,6 +70,10 @@ export class SceneController {
   tube = { radius: 1.5, divisions: 8 };
   playing = true;
   animated = false;
+  /** what has to stay in view besides the shape itself */
+  room?: Surroundings;
+  /** called after everything is drawn, for what is on top of the 3D view */
+  onFrame?: () => void;
 
   constructor(private canvas: HTMLCanvasElement) {
     registerBabylon();
@@ -107,6 +114,7 @@ export class SceneController {
         this.material.setFloat('time', this.time);
       }
       this.scene.render();
+      this.onFrame?.();
     });
   }
 
@@ -130,6 +138,7 @@ export class SceneController {
     this.meshes = [];
     this.paths = [];
     this.length = 0;
+    this.showMoment();
     this.removePreview();
     this.wake();
   }
@@ -142,24 +151,35 @@ export class SceneController {
     this.max = new Vector3(-Infinity, -Infinity, -Infinity);
   }
 
-  /** shows a surface that is still growing, until the next one or the first path */
-  showPreview({ positions, indices }: Surface) {
-    this.removePreview();
+  private surfaceMesh({ positions, indices }: Surface) {
     const normals = normalize(smoothNormals(positions, indices));
-    const mesh = new Mesh('preview', this.scene);
+    const mesh = new Mesh('surface', this.scene);
     const vertexData = new VertexData();
     Object.assign(vertexData, { positions, indices, normals });
     vertexData.applyToMesh(mesh);
-    // which way the shaders move it
-    mesh.setVerticesBuffer(new Buffer(this.engine, normals, false, 3).createVertexBuffer('directionA', 0, 3));
+    setShaderAttributes(mesh, normals);
+    this.prepare(mesh);
+    return mesh;
+  }
 
+  /** looks back at a surface of before, or at the shape itself again. The shape does not change */
+  showMoment(surface?: Surface) {
+    this.moment?.dispose();
+    this.moment = surface && this.surfaceMesh(surface);
+    this.meshes.forEach((m) => m.setEnabled(!surface));
+    this.wake();
+  }
+
+  /** shows a surface that is still growing, until the next one or the first path */
+  showPreview(surface: Surface) {
+    this.removePreview();
+    const { positions } = surface;
     this.points = positions.length / 3;
     for (let i = 0; i < positions.length; i += 3) {
       this.min.minimizeInPlaceFromFloats(positions[i], positions[i + 1], positions[i + 2]);
       this.max.maximizeInPlaceFromFloats(positions[i], positions[i + 1], positions[i + 2]);
     }
-    this.preview = mesh;
-    this.prepare(mesh);
+    this.preview = this.surfaceMesh(surface);
   }
 
   private prepare(mesh: Mesh) {
@@ -172,6 +192,7 @@ export class SceneController {
 
   private addMesh(mesh: Mesh) {
     this.prepare(mesh);
+    if (this.moment) mesh.setEnabled(false);
     this.meshes.push(mesh);
   }
 
@@ -221,7 +242,7 @@ export class SceneController {
     this.material = createMaterial(this.scene, id, color);
     if (this.material instanceof ShaderMaterial) this.material.setFloat('time', this.time);
     this.meshes.forEach((m) => (m.material = this.material));
-    if (this.preview) this.preview.material = this.material;
+    [this.preview, this.moment].forEach((m) => m && (m.material = this.material));
     previous?.dispose();
     this.wakeWhenReady();
   }
@@ -230,11 +251,19 @@ export class SceneController {
   fit(view?: View) {
     if (!Number.isFinite(this.min.x)) return;
     const size = this.max.subtract(this.min);
-    const radius = Math.max(size.length() / 2 + this.tube.radius, 1);
+    let radius = Math.max(size.length() / 2 + this.tube.radius, 1);
+    let target = this.min.add(this.max).scale(0.5);
+    if (this.room) {
+      // from the bed up to the top of the sphere
+      const [x, y, z] = this.room.centre;
+      const height = z + this.room.radius;
+      target = new Vector3(x, y, height / 2);
+      radius = Math.max(radius, height / 2, this.room.radius) * 1.12;
+    }
     const aspect = this.engine.getAspectRatio(this.camera);
     const halfAngle = Math.atan(Math.tan(this.camera.fov / 2) * Math.min(1, aspect));
 
-    this.camera.setTarget(this.min.add(this.max).scale(0.5));
+    this.camera.setTarget(target);
     this.camera.radius = (radius / Math.sin(halfAngle)) * 0.88;
     this.camera.lowerRadiusLimit = radius * 0.05;
     this.camera.upperRadiusLimit = radius * 20;
@@ -265,6 +294,29 @@ export class SceneController {
     this.grid = CreateLineSystem('grid', { lines }, this.scene);
     this.grid.color = new Color3(0.27, 0.42, 0.46);
     this.grid.isPickable = false;
+  }
+
+  /** position within the canvas, in the pixels of the page */
+  toScreen([x, y, z]: number[]) {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    const viewport = this.camera.viewport.toGlobal(width, height);
+    const point = Vector3.Project(new Vector3(x, y, z), Matrix.IdentityReadOnly, this.scene.getTransformMatrix(), viewport);
+    return { x: point.x, y: point.y };
+  }
+
+  /** the line from the camera through a position within the canvas */
+  rayThrough(x: number, y: number) {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    const m = this.camera.getViewMatrix().m;
+    const scale = Math.tan(this.camera.fov / 2);
+    const across = ((x / width) * 2 - 1) * scale * (width / height);
+    const upwards = (1 - (y / height) * 2) * scale;
+    const direction = new Vector3(
+      m[0] * across + m[1] * upwards - m[2],
+      m[4] * across + m[5] * upwards - m[6],
+      m[8] * across + m[9] * upwards - m[10]
+    ).normalize();
+    return { origin: this.camera.globalPosition.asArray() as number[], direction: direction.asArray() as number[] };
   }
 
   get stats(): Stats {
